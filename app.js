@@ -1,0 +1,317 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const statuses = ["Nuevo","En revisión","Entrevista","Seleccionado","Descartado"];
+const segments = ["Sin clasificar","Producción audiovisual","Redes sociales","Edición de video","Logística y coordinación","Perfil multidisciplinario"];
+const enc = new TextEncoder(), dec = new TextDecoder();
+const storageKey = "jdaniel-talento-v1";
+let records = [], questions = [], key = null, salt = null, editing = null, editingQuestion = null, noticeTimer;
+const today = () => new Date().toLocaleDateString("en-CA");
+const dateNow = () => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+const uid = () => crypto.randomUUID();
+function bytes64(bytes) {
+  let out = "";
+  for (let i=0;i<bytes.length;i+=8192) out += String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(out);
+}
+function from64(s) { return Uint8Array.from(atob(s), c=>c.charCodeAt(0)); }
+function message(s) {
+  $("notice").textContent=s; clearTimeout(noticeTimer);
+  noticeTimer=setTimeout(()=>$("notice").textContent="",4500);
+}
+function db() {
+  return new Promise((resolve,reject)=>{
+    const r=indexedDB.open(storageKey,1);
+    r.onupgradeneeded=()=>r.result.createObjectStore("vault");
+    r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error);
+  });
+}
+async function store(value) {
+  const d=await db();
+  return new Promise((resolve,reject)=>{
+    const tx=d.transaction("vault",value===undefined?"readonly":"readwrite");
+    const req=value===undefined?tx.objectStore("vault").get("current"):tx.objectStore("vault").put(value,"current");
+    tx.oncomplete=()=>{d.close();resolve(req.result);};
+    tx.onerror=()=>{d.close();reject(tx.error);};
+  });
+}
+async function derive(password,s) {
+  const material=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt:s,iterations:600000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function seal() {
+  if (!key) throw Error("Espacio bloqueado");
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify({records,questions})));
+  return {version:1,salt:bytes64(salt),iv:bytes64(iv),data:bytes64(new Uint8Array(encrypted))};
+}
+async function unseal(v,password) {
+  if (!v || v.version!==1 || typeof v.salt!=="string" || typeof v.iv!=="string" || typeof v.data!=="string") throw Error("Formato de respaldo no válido");
+  const s=from64(v.salt), iv=from64(v.iv);
+  if(s.length!==16 || iv.length!==12) throw Error("Formato de respaldo no válido");
+  const k=await derive(password,s);
+  const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv},k,from64(v.data));
+  const payload=JSON.parse(dec.decode(raw)), data=Array.isArray(payload)?payload:payload.records;
+  if(!Array.isArray(data) || data.some(r=>!r || typeof r.name!=="string")) throw Error("Datos no válidos");
+  const qs=Array.isArray(payload.questions)?payload.questions.map(normalizeQuestion):[];
+  return {k,s,data:data.map(normalize),questions:qs};
+}
+function normalize(r) {
+  return {id:typeof r.id==="string"?r.id:uid(),name:String(r.name||"").slice(0,150),
+    email:String(r.email||"").slice(0,254),source:["Correo","Indeed","LinkedIn","Computrabajo","Facebook","Universidad","Otra"].includes(r.source)?r.source:"Otra",
+    status:statuses.includes(r.status)?r.status:"Nuevo",date:/^\d{4}-\d{2}-\d{2}$/.test(r.date||"")?r.date:dateNow(),
+    notes:String(r.notes||"").slice(0,10000),strengths:String(r.strengths||"").slice(0,5000),
+    segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
+    cv:r.cv && typeof r.cv.data==="string" && typeof r.cv.name==="string"?{name:r.cv.name,data:r.cv.data}:null};
+}
+async function save() { await store(await seal()); render(); }
+function showDashboard() {
+  $("access").hidden=true;$("dashboard").hidden=false;$("lock").hidden=false;
+  $("pass").value="";render();
+}
+function lock() {
+  records=[];questions=[];key=null;salt=null;editing=null;editingQuestion=null;
+  $("candidateForm").reset();$("editor").close();
+  $("list").replaceChildren();$("stats").replaceChildren();$("search").value="";$("filter").value="";
+  $("questionEditor").close();$("questionForm").reset();$("questionList").replaceChildren();$("questionSearch").value="";$("questionFilter").value="";$("segmentFilter").value="";selectTab(false);
+  $("dashboard").hidden=true;$("lock").hidden=true;$("access").hidden=false;
+  $("pass").value="";$("accessTitle").textContent="Abrir espacio de talento";
+  $("accessHelp").textContent="Introduce la contraseña de este espacio o importa un respaldo cifrado.";
+}
+function el(tag,text,cls) { const n=document.createElement(tag); if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n; }
+function render() {
+  const stats=[["Postulaciones",records.length],["Nuevas",records.filter(r=>r.status==="Nuevo").length],["En revisión",records.filter(r=>r.status==="En revisión").length],["Entrevistas",records.filter(r=>r.status==="Entrevista").length]];
+  $("stats").replaceChildren(...stats.map(([label,n])=>{const a=el("div",undefined,"stat");a.append(el("span",label),el("strong",n));return a;}));
+  const q=$("search").value.trim().toLocaleLowerCase("es"), f=$("filter").value, segment=$("segmentFilter").value;
+  const shown=records.filter(r=>(!f||r.status===f)&&(!segment||r.segment===segment)&&[r.name,r.email,r.source,r.skills,r.strengths].some(v=>v.toLocaleLowerCase("es").includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
+  const list=$("list");list.replaceChildren();
+  if(!shown.length) {
+    const empty=el("div",undefined,"empty");
+    empty.append(el("strong",records.length?"Sin resultados":"Aún no hay postulaciones"),el("p",records.length?"Prueba otra búsqueda o estado.":"Añade una persona o importa un archivo CSV o correo."));
+    list.append(empty);return;
+  }
+  const wrap=el("div",undefined,"table-wrap"), table=el("table"), head=el("thead"), hr=el("tr");
+  ["Persona","Segmento","Fuente","Estado",""].forEach(t=>hr.append(el("th",t)));head.append(hr);table.append(head);
+  const body=el("tbody");
+  shown.forEach(r=>{
+    const tr=el("tr"), td=el("td"), person=el("div",undefined,"person"), info=el("div");
+    const initials=r.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]||"").join("").toUpperCase();
+    person.append(el("span",initials,"avatar"));info.append(el("strong",r.name),el("small",r.email||"Sin correo"));person.append(info);td.append(person);tr.append(td);
+    const seg=el("td");seg.append(el("span",r.segment,"badge"));tr.append(seg,el("td",r.source));
+    const st=el("td"), badge=el("span",r.status,"badge");badge.dataset.status=r.status;st.append(badge);tr.append(st);
+    const action=el("td"), btn=el("button","Abrir","row-button");btn.onclick=()=>openEditor(r);action.append(btn);tr.append(action);body.append(tr);
+  });table.append(body);wrap.append(table);list.append(wrap);
+}
+function openEditor(r=null) {
+  editing=r;const form=$("candidateForm");form.reset();
+  $("cvText").value="";$("analysisResult").textContent="";
+  $("editorTitle").textContent=r?"Ficha de candidato":"Añadir candidato";
+  const v=r||{name:"",email:"",source:"Correo",status:"Nuevo",date:dateNow(),notes:""};
+  for(const k of ["name","email","source","status","date","notes","strengths","segment","skills"]) if(v[k]!==undefined) form.elements[k].value=v[k];
+  $("cvName").textContent=r&&r.cv?r.cv.name:"";
+  $("openCv").hidden=!(r&&r.cv);$("editor").showModal();
+}
+function readFile64(file) {
+  return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(",")[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(file);});
+}
+$("candidateForm").onsubmit=async e=>{
+  e.preventDefault();
+  try {
+    const form=e.currentTarget, f=new FormData(form), cv=form.elements.cv.files[0];
+    if(!String(f.get("name")).trim()) throw Error("Escribe un nombre");
+    if(cv && (cv.size>4*1024*1024 || !cv.name.toLowerCase().endsWith(".pdf"))) throw Error("El CV debe ser PDF y pesar menos de 4 MB");
+    let r=normalize({id:editing?editing.id:uid(),name:String(f.get("name")).trim(),email:String(f.get("email")).trim(),source:f.get("source"),status:f.get("status"),date:f.get("date"),notes:f.get("notes"),strengths:f.get("strengths"),segment:f.get("segment"),skills:f.get("skills"),cv:editing?editing.cv:null});
+    if(cv) r.cv={name:cv.name,data:await readFile64(cv)};
+    const previous=records; records=editing?records.map(x=>x.id===editing.id?r:x):[r,...records];
+    try { await save(); } catch(err) {records=previous;throw err;}
+    $("editor").close();message("Candidato guardado");
+  } catch(err) {message(err.message||"No se pudo guardar");}
+};
+$("openCv").onclick=()=>{
+  if(!editing||!editing.cv)return;
+  try { const bytes=from64(editing.cv.data); const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+    const a=el("a");a.href=url;a.download=editing.cv.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  } catch {message("No se pudo abrir el PDF");}
+};
+statuses.forEach(s=>{const a=el("option",s);a.value=s;$("filter").append(a);const b=el("option",s);b.value=s;$("candidateForm").elements.status.append(b);});
+$("add").onclick=()=>openEditor();$("close").onclick=()=>$("editor").close();
+$("search").oninput=render;$("filter").onchange=render;$("lock").onclick=lock;
+$("segmentFilter").onchange=render;
+const skillGroups={
+  "Producción audiovisual":["producción audiovisual","grabación","cámara","iluminación","sonido","producción de video"],
+  "Redes sociales":["redes sociales","social media","tiktok","instagram","youtube","community management"],
+  "Edición de video":["edición de video","premiere","davinci resolve","after effects","final cut"],
+  "Logística y coordinación":["coordinación","logística","presupuestos","proveedores","gestión de proyectos","excel"]
+};
+$("analyze").onclick=()=>{
+  const input=$("cvText").value.trim();
+  if(!input){$("analysisResult").textContent="Pega primero el texto del CV.";return;}
+  const plain=cleanHeader(input), matches=Object.entries(skillGroups).map(([segment,words])=>({
+    segment,found:words.filter(w=>plain.includes(cleanHeader(w)))
+  })).filter(g=>g.found.length).sort((a,b)=>b.found.length-a.found.length);
+  if(!matches.length){$("analysisResult").textContent="No se encontraron coincidencias. Puedes completar la ficha manualmente.";return;}
+  const form=$("candidateForm").elements;
+  const skills=[...new Set(matches.flatMap(g=>g.found))];
+  const segment=matches.length>1&&matches[0].found.length===matches[1].found.length?"Perfil multidisciplinario":matches[0].segment;
+  form.segment.value=segment;form.skills.value=skills.join(", ");
+  const suggestion="El CV menciona "+skills.join(", ")+".";
+  if(!form.strengths.value.trim())form.strengths.value=suggestion;
+  $("analysisResult").textContent="Segmento sugerido: "+segment+". Coincidencias: "+skills.join(", ")+". Revisa la experiencia concreta antes de guardar.";
+};
+segments.forEach(s=>{const o=el("option",s);o.value=s;$("segmentFilter").append(o);});
+$("accessForm").onsubmit=async e=>{
+  e.preventDefault();$("unlock").disabled=true;
+  try {
+    if(!crypto.subtle) throw Error("Abre la página mediante HTTPS o localhost");
+    const password=$("pass").value, saved=await store();
+    if(saved) { const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data; }
+    else {salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(password,salt);records=[];questions=[];await store(await seal());}
+    showDashboard();
+  } catch {key=null;salt=null;records=[];message("No se pudo abrir. Revisa la contraseña o la disponibilidad del navegador.");}
+  finally {$("unlock").disabled=false;}
+};
+$("backup").onclick=async()=>{
+  try {
+    const blob=new Blob([JSON.stringify(await seal())],{type:"application/json"});
+    const url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="jdaniel-talento-"+dateNow()+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    message("Respaldo cifrado preparado");
+  } catch {message("No se pudo crear el respaldo");}
+};
+let restorePassword=null;
+$("restore").onclick=()=>{restorePassword=$("pass").value;if(restorePassword.length<12){message("Introduce primero la contraseña del respaldo");return;}$("vaultFile").click();};
+$("restoreInside").onclick=()=>{restorePassword=null;$("vaultFile").click();};
+$("vaultFile").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  const password=restorePassword||prompt("Contraseña del respaldo cifrado");restorePassword=null;
+  if(!password)return;
+  try {
+    if(file.size>80*1024*1024)throw Error("Respaldo demasiado grande");
+    const result=await unseal(JSON.parse(await file.text()),password);
+    if((await store()) && !confirm("El respaldo reemplazará el espacio guardado en este navegador. ¿Continuar?"))return;
+    const previous={key,salt,records,questions};key=result.k;salt=result.s;records=result.data;questions=result.questions;
+    try {await store(await seal());}catch(err){({key,salt,records,questions}=previous);throw err;}
+    showDashboard();message("Respaldo abierto");
+  } catch {message("No se pudo abrir el respaldo. Revisa la contraseña y el archivo.");}
+};
+function normalizeQuestion(q) {
+  return {id:typeof q.id==="string"?q.id:uid(),person:String(q.person||"").slice(0,150),
+    date:/^\d{4}-\d{2}-\d{2}$/.test(q.date||"")?q.date:dateNow(),
+    question:String(q.question||"").slice(0,5000),answer:String(q.answer||"").slice(0,10000),
+    status:q.status==="Respondida"?"Respondida":"Pendiente"};
+}
+function selectTab(showQuestions) {
+  $("candidateSection").hidden=showQuestions;$("questionSection").hidden=!showQuestions;
+  $("tabCandidates").classList.toggle("active",!showQuestions);$("tabQuestions").classList.toggle("active",showQuestions);
+  $("tabCandidates").setAttribute("aria-selected",String(!showQuestions));$("tabQuestions").setAttribute("aria-selected",String(showQuestions));
+  if(showQuestions)renderQuestions();
+}
+function renderQuestions() {
+  const q=$("questionSearch").value.trim().toLocaleLowerCase("es"), f=$("questionFilter").value;
+  const items=questions.filter(x=>(!f||x.status===f)&&[x.person,x.question,x.answer].some(v=>v.toLocaleLowerCase("es").includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
+  const list=$("questionList");list.replaceChildren();
+  if(!items.length){const empty=el("div",undefined,"empty");empty.append(el("strong","No hay preguntas para mostrar"),el("p","Registra las consultas que recibas, como horario, ubicación o sueldo."));list.append(empty);return;}
+  items.forEach(x=>{
+    const card=el("article",undefined,"question-card"), top=el("div",undefined,"section-head");
+    const info=el("div");info.append(el("strong",x.person||"Persona sin identificar"),el("p",x.date,"hint"));
+    const badge=el("span",x.status,"badge");badge.dataset.status=x.status;top.append(info,badge);
+    card.append(top,el("p",x.question,"question-text"));
+    if(x.answer)card.append(el("p","Respuesta: "+x.answer,"answer"));
+    const b=el("button","Editar pregunta","row-button");b.onclick=()=>openQuestion(x);card.append(b);list.append(card);
+  });
+}
+function openQuestion(x=null) {
+  editingQuestion=x;const f=$("questionForm");f.reset();
+  const v=x||normalizeQuestion({});for(const k of ["person","date","question","answer","status"])f.elements[k].value=v[k];
+  $("questionEditor").showModal();
+}
+$("tabCandidates").onclick=()=>selectTab(false);$("tabQuestions").onclick=()=>selectTab(true);
+$("addQuestion").onclick=()=>openQuestion();$("closeQuestion").onclick=()=>$("questionEditor").close();
+$("questionSearch").oninput=renderQuestions;$("questionFilter").onchange=renderQuestions;
+$("questionForm").onsubmit=async e=>{
+  e.preventDefault();const f=new FormData(e.currentTarget);
+  if(!String(f.get("question")).trim()){message("Escribe la pregunta");return;}
+  if(f.get("status")==="Respondida"&&!String(f.get("answer")).trim()){message("Añade una respuesta antes de marcarla como respondida");return;}
+  const x=normalizeQuestion({id:editingQuestion?editingQuestion.id:uid(),person:f.get("person"),date:f.get("date"),question:String(f.get("question")).trim(),answer:f.get("answer"),status:f.get("status")});
+  const previous=questions;questions=editingQuestion?questions.map(q=>q.id===x.id?x:q):[x,...questions];
+  try {await save();$("questionEditor").close();renderQuestions();message("Pregunta guardada");}
+  catch {questions=previous;message("No se pudo guardar la pregunta");}
+};
+function parseCSV(text) {
+  text=text.replace(/^\uFEFF/,"");
+  const first=text.split(/\r?\n/,1)[0], sep=first.includes(";")?";":",";
+  const rows=[];let row=[],field="",quoted=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(c==='"'){if(quoted&&text[i+1]==='"'){field+='"';i++;}else quoted=!quoted;}
+    else if(c===sep&&!quoted){row.push(field);field="";}
+    else if((c==="\n"||c==="\r")&&!quoted){if(c==="\r"&&text[i+1]==="\n")i++;row.push(field);if(row.some(v=>v.trim()))rows.push(row);row=[];field="";}
+    else field+=c;
+  }
+  if(quoted)throw Error("CSV con comillas sin cerrar");
+  row.push(field);if(row.some(v=>v.trim()))rows.push(row);return rows;
+}
+const cleanHeader=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
+function csvRecords(text) {
+  const rows=parseCSV(text);if(rows.length<2)throw Error("El CSV no contiene datos");
+  const headers=rows.shift().map(cleanHeader);
+  const aliases={name:["nombre","nombre completo","name"],email:["correo","email","correo electronico"],source:["fuente","source","plataforma"],status:["estado","status"],date:["fecha","date"],notes:["notas","notes"],strengths:["fortalezas","strengths"],segment:["segmento","segment"],skills:["habilidades","skills"]};
+  const indexes=Object.fromEntries(Object.entries(aliases).map(([k,a])=>[k,headers.findIndex(h=>a.includes(h))]));
+  if(indexes.name<0)throw Error("Falta la columna nombre");
+  return rows.map(row=>normalize(Object.fromEntries(Object.entries(indexes).map(([k,i])=>[k,i<0?"":(row[i]||"").trim()])))).filter(r=>r.name);
+}
+async function importRecords(incoming) {
+  if(!incoming.length){message("No se encontraron candidatos");return;}
+  const known=new Set(records.filter(r=>r.email).map(r=>r.email.toLowerCase()));
+  const unique=incoming.filter(r=>{const e=r.email.toLowerCase();if(e&&known.has(e))return false;if(e)known.add(e);return true;});
+  if(!unique.length){message("Los correos ya están registrados");return;}
+  if(!confirm("Importar "+unique.length+" candidatos?\\n"+unique.slice(0,12).map(r=>r.name).join(", ")+(unique.length>12?"…":"")+"\\nSe omiten correos duplicados."))return;
+  const previous=records;records=[...unique,...records];
+  try {await save();message(unique.length+" candidatos importados");}catch(err){records=previous;throw err;}
+}
+$("import").onclick=()=>$("csvFile").click();
+$("csvFile").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  try {if(file.size>5*1024*1024)throw Error("CSV demasiado grande");await importRecords(csvRecords(await file.text()));}
+  catch(err){message(err.message||"No se pudo importar el CSV");}
+};
+function headersAndBody(raw) {
+  const split=raw.search(/\r?\n\r?\n/);if(split<0)return [{},raw];
+  const head=raw.slice(0,split).replace(/\r?\n[ \t]+/g," ");
+  const h={};head.split(/\r?\n/).forEach(line=>{const p=line.indexOf(":");if(p>0)h[line.slice(0,p).toLowerCase()]=line.slice(p+1).trim();});
+  return [h,raw.slice(split+(raw.slice(split,split+4)==="\r\n\r\n"?4:2))];
+}
+function decodeHeader(s) {
+  return s.replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=/gi,(all,charset,mode,data)=>{
+    try {const binary=mode.toLowerCase()==="b"?atob(data):data.replace(/_/g," ").replace(/=([0-9a-f]{2})/gi,(_,h)=>String.fromCharCode(parseInt(h,16)));
+      return new TextDecoder(charset).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));}catch{return all;}
+  });
+}
+function extractPDF(raw,depth=0) {
+  if(depth>8)return null;
+  const [h,body]=headersAndBody(raw), type=h["content-type"]||"";
+  const boundary=type.match(/boundary\s*=\s*(?:"([^"]+)"|([^;\s]+))/i);
+  if(boundary){for(const part of body.split("--"+(boundary[1]||boundary[2])).slice(1)){const cv=extractPDF(part.replace(/^\r?\n/,""),depth+1);if(cv)return cv;}return null;}
+  if(/application\/pdf/i.test(type)&&/base64/i.test(h["content-transfer-encoding"]||"")){
+    const data=body.replace(/\s/g,"");if(data.length>5600000||!data.startsWith("JVBER"))return null;
+    const n=(h["content-disposition"]||"").match(/filename\s*=\s*"([^"]+)"/i);
+    return {name:n?decodeHeader(n[1]):"curriculum.pdf",data};
+  }
+  return null;
+}
+function emailRecord(raw) {
+  const [h]=headersAndBody(raw), from=decodeHeader(h.from||""), m=from.match(/([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i);
+  if(!m)return null;
+  const email=m[1], name=from.replace(m[0],"").replace(/[<>"']/g,"").trim()||email.split("@")[0];
+  if(/(no.?reply|notifications?|indeed|linkedin|computrabajo)/i.test(email))return null;
+  const d=new Date(h.date||"");const date=Number.isNaN(d.getTime())?dateNow():d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  return normalize({name,email,date,source:"Correo",cv:extractPDF(raw),notes:"Asunto: "+decodeHeader(h.subject||"")});
+}
+$("eml").onclick=()=>$("emlFile").click();
+$("emlFile").onchange=async e=>{
+  const files=Array.from(e.target.files);e.target.value="";if(!files.length)return;
+  try {
+    if(files.reduce((n,f)=>n+f.size,0)>60*1024*1024)throw Error("Importa lotes de menos de 60 MB");
+    const incoming=(await Promise.all(files.map(f=>f.text()))).map(emailRecord).filter(Boolean);
+    if(incoming.length<files.length)message("Se omitieron notificaciones o correos sin remitente válido");
+    await importRecords(incoming);
+  }catch(err){message(err.message||"No se pudieron importar los correos");}
+};
