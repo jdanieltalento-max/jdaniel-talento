@@ -1,0 +1,8 @@
+.DS_Store
+*.eml
+*.pdf
+*.csv
+*.json
+*.zip
+*.env
+node_modules/
