@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151517">
+  <title>JDaniel · Talento</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><strong>JDaniel</strong><span>Talento</span></div>
+    <span class="private"><span class="dot"></span> Espacio privado</span>
+    <button id="lock" class="quiet" hidden>Bloquear</button>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="eyebrow">RECLUTAMIENTO</div>
+      <h1>Centro de candidatos</h1>
+      <p>Gestiona las postulaciones de JDaniel desde un solo lugar.</p>
+      <div class="job"><span class="job-dot"></span> Coordinador de producción de contenido digital <span class="location">· Querétaro</span></div>
+    </section>
+    <section id="access" class="access panel">
+      <div class="eyebrow">ACCESO CIFRADO</div>
+      <h2 id="accessTitle">Abrir espacio de talento</h2>
+      <p id="accessHelp">Crea una contraseña para cifrar tus datos en este navegador, o importa un respaldo cifrado existente.</p>
+      <form id="accessForm">
+        <label for="pass">Contraseña del espacio</label>
+        <input id="pass" type="password" minlength="12" autocomplete="current-password" required placeholder="Al menos 12 caracteres">
+        <div class="actions"><button class="primary" id="unlock" type="submit">Abrir espacio</button>
+          <button type="button" id="restore" class="secondary">Importar respaldo</button></div>
+      </form>
+      <p class="hint">Guarda la contraseña en un lugar seguro. No se puede recuperar desde esta página.</p>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="stats" id="stats"></div>
+      <nav class="tabs" aria-label="Secciones del panel">
+        <button id="tabCandidates" class="active" aria-selected="true">Candidatos</button>
+        <button id="tabQuestions" aria-selected="false">Preguntas de candidatos</button>
+      </nav>
+      <section id="candidateSection" class="panel workspace">
+        <div class="section-head"><div><div class="eyebrow">POSTULACIONES</div><h2>Personas candidatas</h2></div>
+          <button class="primary" id="add">+ Añadir candidato</button></div>
+        <div class="toolbar">
+          <input id="search" type="search" placeholder="Buscar nombre, correo o fuente" aria-label="Buscar candidatos">
+          <select id="filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option></select>
+          <select id="segmentFilter" aria-label="Filtrar por segmento"><option value="">Todos los segmentos</option></select>
+          <button id="import" class="secondary">Importar CSV</button>
+          <button id="eml" class="secondary">Importar correos</button>
+          <button id="restoreInside" class="secondary">Abrir respaldo</button>
+          <button id="backup" class="secondary">Guardar respaldo</button>
+        </div>
+        <div id="list"></div>
+      </section>
+      <section id="questionSection" class="panel workspace" hidden>
+        <div class="section-head"><div><div class="eyebrow">SEGUIMIENTO</div><h2>Preguntas de candidatos</h2></div>
+          <button class="primary" id="addQuestion">+ Registrar pregunta</button></div>
+        <div class="toolbar"><input id="questionSearch" type="search" placeholder="Buscar pregunta o persona" aria-label="Buscar preguntas">
+          <select id="questionFilter" aria-label="Filtrar preguntas"><option value="">Todas</option><option>Pendiente</option><option>Respondida</option></select></div>
+        <div id="questionList"></div>
+      </section>
+      <p class="hint">Los cambios se guardan cifrados en este navegador. Comparte un respaldo cifrado y su contraseña por canales separados para que Daniel pueda abrirlo.</p>
+    </section>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </main>
+  <dialog id="editor">
+    <form id="candidateForm">
+      <div class="section-head"><h2 id="editorTitle">Añadir candidato</h2><button type="button" class="quiet" id="close">Cerrar</button></div>
+      <label>Nombre completo<input name="name" required maxlength="150"></label>
+      <label>Correo electrónico<input name="email" type="email" maxlength="254"></label>
+      <div class="pair"><label>Fuente<select name="source"><option>Correo</option><option>Indeed</option><option>LinkedIn</option><option>Computrabajo</option><option>Facebook</option><option>Universidad</option><option>Otra</option></select></label>
+      <label>Estado<select name="status"></select></label></div>
+      <label>Fecha de postulación<input name="date" type="date" required></label>
+      <label>Notas de seguimiento<textarea name="notes" rows="4" maxlength="10000"></textarea></label>
+      <details class="analyzer">
+        <summary>Ayuda para clasificar el CV</summary>
+        <p class="hint">Pega el texto del currículum para detectar habilidades y sugerir un segmento. Revisa las sugerencias antes de guardar.</p>
+        <label>Texto del CV<textarea id="cvText" rows="5" maxlength="50000"></textarea></label>
+        <button type="button" id="analyze" class="secondary">Sugerir fortalezas y segmento</button>
+        <p id="analysisResult" class="hint" aria-live="polite"></p>
+      </details>
+      <label>Fortalezas del currículum<textarea name="strengths" rows="3" maxlength="5000" placeholder="Ej. experiencia coordinando grabaciones, manejo de redes"></textarea></label>
+      <label>Segmento principal<select name="segment"><option>Sin clasificar</option><option>Producción audiovisual</option><option>Redes sociales</option><option>Edición de video</option><option>Logística y coordinación</option><option>Perfil multidisciplinario</option></select></label>
+      <label>Habilidades identificadas<input name="skills" maxlength="500" placeholder="Ej. cámara, Excel, TikTok"></label>
+      <label>Currículum en PDF (opcional, máximo 4 MB)<input name="cv" type="file" accept=".pdf,application/pdf"></label>
+      <p id="cvName" class="hint"></p>
+      <div class="actions"><button class="primary" type="submit">Guardar candidato</button><button class="secondary" type="button" id="openCv" hidden>Ver currículum</button></div>
+    </form>
+  </dialog>
+  <dialog id="questionEditor">
+    <form id="questionForm">
+      <div class="section-head"><h2>Registrar pregunta</h2><button type="button" class="quiet" id="closeQuestion">Cerrar</button></div>
+      <label>Persona que pregunta<input name="person" maxlength="150" placeholder="Nombre, si se conoce"></label>
+      <label>Fecha<input name="date" type="date" required></label>
+      <label>Pregunta<textarea name="question" rows="3" maxlength="5000" required placeholder="Escribe la pregunta recibida"></textarea></label>
+      <label>Respuesta<textarea name="answer" rows="4" maxlength="10000" placeholder="Escribe la respuesta cuando esté lista"></textarea></label>
+      <label>Estado<select name="status"><option>Pendiente</option><option>Respondida</option></select></label>
+      <div class="actions"><button type="submit" class="primary">Guardar pregunta</button></div>
+    </form>
+  </dialog>
+  <input id="csvFile" type="file" accept=".csv,text/csv" hidden>
+  <input id="vaultFile" type="file" accept=".json,application/json" hidden>
+  <input id="emlFile" type="file" accept=".eml,message/rfc822" multiple hidden>
+</body>
+</html>
