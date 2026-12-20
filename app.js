@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const statuses = ["Nuevo","En revisión","Entrevista","Seleccionado","Descartado"];
 const segments = ["Sin clasificar","Producción audiovisual","Redes sociales","Edición de video","Logística y coordinación","Perfil multidisciplinario"];
 const enc = new TextEncoder(), dec = new TextDecoder();
-const storageKey = "jdaniel-talento-v1";
+const storageKey = "jdaniel-talento-equipo-v2";
 let records = [], questions = [], key = null, salt = null, editing = null, editingQuestion = null, noticeTimer;
 const today = () => new Date().toLocaleDateString("en-CA");
 const dateNow = () => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
@@ -55,12 +55,20 @@ async function unseal(v,password) {
   const qs=Array.isArray(payload.questions)?payload.questions.map(normalizeQuestion):[];
   return {k,s,data:data.map(normalize),questions:qs};
 }
+function validCvUrl(value) {
+  try {
+    const u=new URL(String(value||""));
+    return u.protocol==="https:" && ["www.linkedin.com","employers.indeed.com","mail.google.com","drive.google.com"].includes(u.hostname)?u.href:"";
+  } catch { return ""; }
+}
 function normalize(r) {
   return {id:typeof r.id==="string"?r.id:uid(),name:String(r.name||"").slice(0,150),
-    email:String(r.email||"").slice(0,254),source:["Correo","Indeed","LinkedIn","Computrabajo","Facebook","Universidad","Otra"].includes(r.source)?r.source:"Otra",
+    email:String(r.email||"").slice(0,254),source:r.source==="Correo / LinkedIn"?"Correo":["Correo","Indeed","LinkedIn","Computrabajo","Facebook","Universidad","Otra"].includes(r.source)?r.source:"Otra",
     status:statuses.includes(r.status)?r.status:"Nuevo",date:/^\d{4}-\d{2}-\d{2}$/.test(r.date||"")?r.date:dateNow(),
     notes:String(r.notes||"").slice(0,10000),strengths:String(r.strengths||"").slice(0,5000),
     segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
+    location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
+    cvUrl:validCvUrl(r.cvUrl),question:String(r.question||"").slice(0,5000),
     cv:r.cv && typeof r.cv.data==="string" && typeof r.cv.name==="string"?{name:r.cv.name,data:r.cv.data}:null};
 }
 async function save() { await store(await seal()); render(); }
@@ -89,17 +97,28 @@ function render() {
     empty.append(el("strong",records.length?"Sin resultados":"Aún no hay postulaciones"),el("p",records.length?"Prueba otra búsqueda o estado.":"Añade una persona o importa un archivo CSV o correo."));
     list.append(empty);return;
   }
-  const wrap=el("div",undefined,"table-wrap"), table=el("table"), head=el("thead"), hr=el("tr");
-  ["Persona","Segmento","Fuente","Estado",""].forEach(t=>hr.append(el("th",t)));head.append(hr);table.append(head);
-  const body=el("tbody");
+  const grid=el("div",undefined,"candidate-grid");
   shown.forEach(r=>{
-    const tr=el("tr"), td=el("td"), person=el("div",undefined,"person"), info=el("div");
+    const card=el("article",undefined,"candidate-card"), top=el("div",undefined,"card-top");
     const initials=r.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]||"").join("").toUpperCase();
-    person.append(el("span",initials,"avatar"));info.append(el("strong",r.name),el("small",r.email||"Sin correo"));person.append(info);td.append(person);tr.append(td);
-    const seg=el("td");seg.append(el("span",r.segment,"badge"));tr.append(seg,el("td",r.source));
-    const st=el("td"), badge=el("span",r.status,"badge");badge.dataset.status=r.status;st.append(badge);tr.append(st);
-    const action=el("td"), btn=el("button","Abrir","row-button");btn.onclick=()=>openEditor(r);action.append(btn);tr.append(action);body.append(tr);
-  });table.append(body);wrap.append(table);list.append(wrap);
+    if(r.photo){const img=el("img",undefined,"card-photo");img.src=r.photo;img.alt="Fotografía de "+r.name;top.append(img);}
+    else top.append(el("span",initials,"card-avatar"));
+    const identity=el("div");identity.append(el("h3",r.name),el("p",r.source+(r.location?" · "+r.location:""),"card-meta"));top.append(identity);card.append(top);
+    const badge=el("span",r.status,"badge");badge.dataset.status=r.status;card.append(badge);
+    if(r.strengths)card.append(el("p",r.strengths,"card-description"));
+    if(r.skills)card.append(el("p","Habilidades: "+r.skills,"card-skills"));
+    if(r.question)card.append(el("p","Consultas y respuestas: "+r.question,"card-meta"));
+    const actions=el("div",undefined,"actions");
+    if(r.cvUrl){const a=el("a","Abrir CV o solicitud","primary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
+    if(r.cv){const b=el("button","Ver PDF","primary");b.onclick=()=>viewPdf(r.cv);actions.append(b);}
+    const btn=el("button","Editar ficha","secondary");btn.onclick=()=>openEditor(r);actions.append(btn);card.append(actions);grid.append(card);
+  });list.append(grid);
+}
+function viewPdf(cv) {
+  try {
+    const blob=new Blob([from64(cv.data)],{type:"application/pdf"});
+    const url=URL.createObjectURL(blob);window.open(url,"_blank","noopener,noreferrer");setTimeout(()=>URL.revokeObjectURL(url),120000);
+  } catch {message("No se pudo abrir el PDF");}
 }
 function openEditor(r=null) {
   editing=r;const form=$("candidateForm");form.reset();
@@ -119,7 +138,7 @@ $("candidateForm").onsubmit=async e=>{
     const form=e.currentTarget, f=new FormData(form), cv=form.elements.cv.files[0];
     if(!String(f.get("name")).trim()) throw Error("Escribe un nombre");
     if(cv && (cv.size>4*1024*1024 || !cv.name.toLowerCase().endsWith(".pdf"))) throw Error("El CV debe ser PDF y pesar menos de 4 MB");
-    let r=normalize({id:editing?editing.id:uid(),name:String(f.get("name")).trim(),email:String(f.get("email")).trim(),source:f.get("source"),status:f.get("status"),date:f.get("date"),notes:f.get("notes"),strengths:f.get("strengths"),segment:f.get("segment"),skills:f.get("skills"),cv:editing?editing.cv:null});
+    let r=normalize({...editing,id:editing?editing.id:uid(),name:String(f.get("name")).trim(),email:String(f.get("email")).trim(),source:f.get("source"),status:f.get("status"),date:f.get("date"),notes:f.get("notes"),strengths:f.get("strengths"),segment:f.get("segment"),skills:f.get("skills"),cv:editing?editing.cv:null});
     if(cv) r.cv={name:cv.name,data:await readFile64(cv)};
     const previous=records; records=editing?records.map(x=>x.id===editing.id?r:x):[r,...records];
     try { await save(); } catch(err) {records=previous;throw err;}
@@ -163,10 +182,17 @@ $("accessForm").onsubmit=async e=>{
   try {
     if(!crypto.subtle) throw Error("Abre la página mediante HTTPS o localhost");
     const password=$("pass").value, saved=await store();
-    if(saved) { const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data; }
-    else {salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(password,salt);records=[];questions=[];await store(await seal());}
+    if(saved) {
+      const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
+    } else {
+      const response=await fetch("postulaciones.enc.json",{cache:"no-cache"});
+      if(!response.ok)throw Error("No se pudo cargar la base");
+      const result=await unseal(await response.json(),password);
+      key=result.k;salt=result.s;records=result.data;questions=result.questions;
+      await store(await seal());
+    }
     showDashboard();
-  } catch {key=null;salt=null;records=[];message("No se pudo abrir. Revisa la contraseña o la disponibilidad del navegador.");}
+  } catch {key=null;salt=null;records=[];message("No se pudo abrir. Revisa la clave del equipo y la conexión.");}
   finally {$("unlock").disabled=false;}
 };
 $("backup").onclick=async()=>{
