@@ -74,7 +74,7 @@ function normalize(r) {
     notes:String(r.notes||"").slice(0,10000),strengths:String(r.strengths||"").slice(0,5000),
     segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
     location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
-    cvUrl:validCvUrl(r.cvUrl),question:String(r.question||"").slice(0,5000),
+    cvText:String(r.cvText||"").slice(0,50000),cvUrl:validCvUrl(r.cvUrl),question:String(r.question||"").slice(0,5000),
     cv:r.cv && typeof r.cv.data==="string" && typeof r.cv.name==="string"?{name:r.cv.name,data:r.cv.data}:null};
 }
 async function save() { await store(await seal()); render(); }
@@ -97,6 +97,7 @@ async function mergePublishedAssets(password) {
     for(const local of records) {
       const incoming=byId.get(local.id);if(!incoming)continue;
       if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
+      if(!local.cvText && incoming.cvText){local.cvText=incoming.cvText;changed=true;}
       if(incoming.photo && incoming.photo!==local.photo &&
          await photoArea(incoming.photo)>await photoArea(local.photo)) {
         local.photo=incoming.photo;changed=true;
@@ -110,6 +111,7 @@ function showDashboard() {
   $("pass").value="";render();
 }
 function lock() {
+  if($("cvTextViewer")?.open)$("cvTextViewer").close();
   if($("photoViewer").open)$("photoViewer").close();
   if($("pdfViewer").open)$("pdfViewer").close();
   records=[];questions=[];key=null;salt=null;editing=null;editingQuestion=null;
@@ -151,7 +153,8 @@ function render() {
     const actions=el("div",undefined,"actions");
     if(r.cvUrl){const a=el("a","Ver postulación original","secondary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
     if(r.cv){const b=el("button","Ver currículum","primary");b.onclick=()=>viewPdf(r.cv);actions.prepend(b);}
-    else {const hint=el("span","CV pendiente de adjuntar","hint");actions.append(hint);}
+    else if(r.cvText){const b=el("button","Ver texto del CV","primary");b.onclick=()=>viewCvText(r);actions.prepend(b);}
+    if(!r.cv){const attach=el("button","Adjuntar PDF","secondary");attach.type="button";attach.onclick=()=>{openEditor(r);$("candidateForm").elements.cv.click();};actions.append(attach);}
     const btn=el("button","Editar ficha","secondary");btn.onclick=()=>openEditor(r);actions.append(btn);card.append(actions);grid.append(card);
   });list.append(grid);
 }
@@ -170,6 +173,25 @@ function closeOnBackdrop(dialog) {
   });
 }
 closeOnBackdrop($("photoViewer"));closeOnBackdrop($("pdfViewer"));
+function viewCvText(r) {
+  let dialog=$("cvTextViewer");
+  if(!dialog) {
+    dialog=el("dialog",undefined,"pdf-viewer");dialog.id="cvTextViewer";
+    const head=el("div",undefined,"photo-viewer-head"),title=el("h2");title.id="cvTextTitle";
+    const close=el("button","Cerrar","secondary");close.type="button";close.onclick=()=>dialog.close();
+    head.append(title,close);
+    const body=el("pre",undefined,"cv-text-body");body.id="cvTextBody";
+    body.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;font:inherit;line-height:1.55";
+    const link=el("a","Descargar texto","primary card-link");link.id="downloadCvText";link.download="curriculum.txt";
+    dialog.append(head,el("p","Texto registrado del CV. Consulta la postulación para el documento original.","hint"),body,link);
+    dialog.setAttribute("aria-labelledby","cvTextTitle");document.body.append(dialog);
+    dialog.addEventListener("close",()=>{const a=$("downloadCvText");if(a.href.startsWith("blob:"))URL.revokeObjectURL(a.href);a.removeAttribute("href");$("cvTextBody").textContent="";});
+  }
+  $("cvTextTitle").textContent="Texto del CV · "+r.name;
+  $("cvTextBody").textContent=r.cvText;
+  $("downloadCvText").href=URL.createObjectURL(new Blob([r.cvText],{type:"text/plain;charset=utf-8"}));
+  dialog.showModal();
+}
 function viewPdf(cv) {
   try {
     if(pdfObjectUrl)URL.revokeObjectURL(pdfObjectUrl);
@@ -187,7 +209,7 @@ $("pdfViewer").addEventListener("close",()=>{
 });
 function openEditor(r=null) {
   editing=r;const form=$("candidateForm");form.reset();
-  $("cvText").value="";$("analysisResult").textContent="";
+  $("cvText").value=r?r.cvText||"":"";$("analysisResult").textContent="";
   $("editorTitle").textContent=r?"Ficha de candidato":"Añadir candidato";
   const v=r||{name:"",email:"",source:"Correo",status:"Nuevo",date:dateNow(),notes:""};
   for(const k of ["name","email","source","status","date","notes","strengths","segment","skills"]) if(v[k]!==undefined) form.elements[k].value=v[k];
@@ -203,7 +225,7 @@ $("candidateForm").onsubmit=async e=>{
     const form=e.currentTarget, f=new FormData(form), cv=form.elements.cv.files[0];
     if(!String(f.get("name")).trim()) throw Error("Escribe un nombre");
     if(cv && (cv.size>4*1024*1024 || !cv.name.toLowerCase().endsWith(".pdf"))) throw Error("El CV debe ser PDF y pesar menos de 4 MB");
-    let r=normalize({...editing,id:editing?editing.id:uid(),name:String(f.get("name")).trim(),email:String(f.get("email")).trim(),source:f.get("source"),status:f.get("status"),date:f.get("date"),notes:f.get("notes"),strengths:f.get("strengths"),segment:f.get("segment"),skills:f.get("skills"),cv:editing?editing.cv:null});
+    let r=normalize({...editing,id:editing?editing.id:uid(),name:String(f.get("name")).trim(),email:String(f.get("email")).trim(),source:f.get("source"),status:f.get("status"),date:f.get("date"),notes:f.get("notes"),strengths:f.get("strengths"),segment:f.get("segment"),skills:f.get("skills"),cvText:$("cvText").value,cv:editing?editing.cv:null});
     if(cv) r.cv={name:cv.name,data:await readFile64(cv)};
     const previous=records; records=editing?records.map(x=>x.id===editing.id?r:x):[r,...records];
     try { await save(); } catch(err) {records=previous;throw err;}
