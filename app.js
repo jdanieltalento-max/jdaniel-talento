@@ -1,10 +1,16 @@
 "use strict";
+// Install viewers and styles for the recruitment dashboard.
+const viewerStyle=document.createElement("style");
+viewerStyle.textContent=".photo-trigger{padding:0;border:0;background:transparent;border-radius:50%;line-height:0;cursor:zoom-in;flex:none}\n.photo-trigger:hover{box-shadow:0 0 0 3px #d6152955}\n.photo-viewer,.pdf-viewer{width:min(850px,calc(100% - 24px));max-height:92vh}\n.photo-viewer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}\n.photo-viewer-head h2{overflow-wrap:anywhere}\n.photo-viewer img{display:block;max-width:100%;max-height:72vh;width:auto;height:auto;margin:auto;object-fit:contain}\n.pdf-viewer iframe{width:100%;height:65vh;border:1px solid var(--line);border-radius:8px;display:block;margin-bottom:14px}\n.candidate-card .actions .hint{width:100%;margin:0}\n";
+document.head.append(viewerStyle);
+document.body.insertAdjacentHTML("beforeend","<dialog id=\"photoViewer\" class=\"photo-viewer\" aria-labelledby=\"photoTitle\"><div class=\"photo-viewer-head\"><h2 id=\"photoTitle\">Fotograf\u00eda</h2><button id=\"closePhoto\" class=\"secondary\" type=\"button\">Cerrar</button></div><img id=\"largePhoto\" alt=\"\"></dialog><dialog id=\"pdfViewer\" class=\"pdf-viewer\" aria-labelledby=\"pdfTitle\"><div class=\"photo-viewer-head\"><h2 id=\"pdfTitle\">Curr\u00edculum</h2><button id=\"closePdf\" class=\"secondary\" type=\"button\">Cerrar</button></div><iframe id=\"pdfFrame\" title=\"Vista del curr\u00edculum\"></iframe><a id=\"downloadPdf\" class=\"primary card-link\" download>Descargar PDF</a></dialog>");
+
 const $ = id => document.getElementById(id);
 const statuses = ["Nuevo","En revisión","Entrevista","Seleccionado","Descartado"];
 const segments = ["Sin clasificar","Producción audiovisual","Redes sociales","Edición de video","Logística y coordinación","Perfil multidisciplinario"];
 const enc = new TextEncoder(), dec = new TextDecoder();
 const storageKey = "jdaniel-talento-equipo-v2";
-let records = [], questions = [], key = null, salt = null, editing = null, editingQuestion = null, noticeTimer;
+let records = [], questions = [], key = null, salt = null, editing = null, editingQuestion = null, noticeTimer, pdfObjectUrl = null;
 const today = () => new Date().toLocaleDateString("en-CA");
 const dateNow = () => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
 const uid = () => crypto.randomUUID();
@@ -67,16 +73,45 @@ function normalize(r) {
     status:statuses.includes(r.status)?r.status:"Nuevo",date:/^\d{4}-\d{2}-\d{2}$/.test(r.date||"")?r.date:dateNow(),
     notes:String(r.notes||"").slice(0,10000),strengths:String(r.strengths||"").slice(0,5000),
     segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
-    location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
+    location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
     cvUrl:validCvUrl(r.cvUrl),question:String(r.question||"").slice(0,5000),
     cv:r.cv && typeof r.cv.data==="string" && typeof r.cv.name==="string"?{name:r.cv.name,data:r.cv.data}:null};
 }
 async function save() { await store(await seal()); render(); }
+async function photoArea(src) {
+  if(!src)return 0;
+  return new Promise(resolve=>{
+    const image=new Image();
+    image.onload=()=>resolve(image.naturalWidth*image.naturalHeight);
+    image.onerror=()=>resolve(0);image.src=src;
+  });
+}
+async function mergePublishedAssets(password) {
+  // Keep local notes and decisions while bringing in newly published attachments.
+  try {
+    const response=await fetch("postulaciones.enc.json",{cache:"no-cache"});
+    if(!response.ok)return;
+    const published=await unseal(await response.json(),password);
+    const byId=new Map(published.data.map(r=>[r.id,r]));
+    let changed=false;
+    for(const local of records) {
+      const incoming=byId.get(local.id);if(!incoming)continue;
+      if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
+      if(incoming.photo && incoming.photo!==local.photo &&
+         await photoArea(incoming.photo)>await photoArea(local.photo)) {
+        local.photo=incoming.photo;changed=true;
+      }
+    }
+    if(changed)await store(await seal());
+  } catch { /* A missing or differently keyed seed must not block local access. */ }
+}
 function showDashboard() {
   $("access").hidden=true;$("dashboard").hidden=false;$("lock").hidden=false;
   $("pass").value="";render();
 }
 function lock() {
+  if($("photoViewer").open)$("photoViewer").close();
+  if($("pdfViewer").open)$("pdfViewer").close();
   records=[];questions=[];key=null;salt=null;editing=null;editingQuestion=null;
   $("candidateForm").reset();$("editor").close();
   $("list").replaceChildren();$("stats").replaceChildren();$("search").value="";$("filter").value="";
@@ -101,7 +136,12 @@ function render() {
   shown.forEach(r=>{
     const card=el("article",undefined,"candidate-card"), top=el("div",undefined,"card-top");
     const initials=r.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]||"").join("").toUpperCase();
-    if(r.photo){const img=el("img",undefined,"card-photo");img.src=r.photo;img.alt="Fotografía de "+r.name;top.append(img);}
+    if(r.photo){
+      const trigger=el("button",undefined,"photo-trigger");trigger.type="button";
+      trigger.setAttribute("aria-label","Ampliar foto de "+r.name);
+      const img=el("img",undefined,"card-photo");img.src=r.photo;img.alt="Fotografía de "+r.name;
+      trigger.append(img);trigger.onclick=()=>viewPhoto(r);top.append(trigger);
+    }
     else top.append(el("span",initials,"card-avatar"));
     const identity=el("div");identity.append(el("h3",r.name),el("p",r.source+(r.location?" · "+r.location:""),"card-meta"));top.append(identity);card.append(top);
     const badge=el("span",r.status,"badge");badge.dataset.status=r.status;card.append(badge);
@@ -109,17 +149,42 @@ function render() {
     if(r.skills)card.append(el("p","Habilidades: "+r.skills,"card-skills"));
     if(r.question)card.append(el("p","Consultas y respuestas: "+r.question,"card-meta"));
     const actions=el("div",undefined,"actions");
-    if(r.cvUrl){const a=el("a","Abrir CV o solicitud","primary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
-    if(r.cv){const b=el("button","Ver PDF","primary");b.onclick=()=>viewPdf(r.cv);actions.append(b);}
+    if(r.cvUrl){const a=el("a","Ver postulación original","secondary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
+    if(r.cv){const b=el("button","Ver currículum","primary");b.onclick=()=>viewPdf(r.cv);actions.prepend(b);}
+    else {const hint=el("span","CV pendiente de adjuntar","hint");actions.append(hint);}
     const btn=el("button","Editar ficha","secondary");btn.onclick=()=>openEditor(r);actions.append(btn);card.append(actions);grid.append(card);
   });list.append(grid);
 }
+function viewPhoto(r) {
+  $("photoTitle").textContent="Fotografía de "+r.name;
+  $("largePhoto").alt="Fotografía de "+r.name;$("largePhoto").src=r.photo;
+  $("photoViewer").showModal();
+}
+$("closePhoto").onclick=()=>$("photoViewer").close();
+$("photoViewer").addEventListener("close",()=>$("largePhoto").removeAttribute("src"));
+function closeOnBackdrop(dialog) {
+  dialog.addEventListener("click",e=>{
+    if(e.target!==dialog)return;
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
+  });
+}
+closeOnBackdrop($("photoViewer"));closeOnBackdrop($("pdfViewer"));
 function viewPdf(cv) {
   try {
-    const blob=new Blob([from64(cv.data)],{type:"application/pdf"});
-    const url=URL.createObjectURL(blob);window.open(url,"_blank","noopener,noreferrer");setTimeout(()=>URL.revokeObjectURL(url),120000);
+    if(pdfObjectUrl)URL.revokeObjectURL(pdfObjectUrl);
+    pdfObjectUrl=URL.createObjectURL(new Blob([from64(cv.data)],{type:"application/pdf"}));
+    $("pdfTitle").textContent=cv.name;
+    $("pdfFrame").src=pdfObjectUrl;
+    $("downloadPdf").href=pdfObjectUrl;$("downloadPdf").download=cv.name;
+    if(!$("pdfViewer").open)$("pdfViewer").showModal();
   } catch {message("No se pudo abrir el PDF");}
 }
+$("closePdf").onclick=()=>$("pdfViewer").close();
+$("pdfViewer").addEventListener("close",()=>{
+  $("pdfFrame").removeAttribute("src");$("downloadPdf").removeAttribute("href");
+  if(pdfObjectUrl)URL.revokeObjectURL(pdfObjectUrl);pdfObjectUrl=null;
+});
 function openEditor(r=null) {
   editing=r;const form=$("candidateForm");form.reset();
   $("cvText").value="";$("analysisResult").textContent="";
@@ -145,12 +210,7 @@ $("candidateForm").onsubmit=async e=>{
     $("editor").close();message("Candidato guardado");
   } catch(err) {message(err.message||"No se pudo guardar");}
 };
-$("openCv").onclick=()=>{
-  if(!editing||!editing.cv)return;
-  try { const bytes=from64(editing.cv.data); const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
-    const a=el("a");a.href=url;a.download=editing.cv.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
-  } catch {message("No se pudo abrir el PDF");}
-};
+$("openCv").onclick=()=>{if(editing&&editing.cv)viewPdf(editing.cv);};
 statuses.forEach(s=>{const a=el("option",s);a.value=s;$("filter").append(a);const b=el("option",s);b.value=s;$("candidateForm").elements.status.append(b);});
 $("add").onclick=()=>openEditor();$("close").onclick=()=>$("editor").close();
 $("search").oninput=render;$("filter").onchange=render;$("lock").onclick=lock;
@@ -184,6 +244,7 @@ $("accessForm").onsubmit=async e=>{
     const password=$("pass").value, saved=await store();
     if(saved) {
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
+      await mergePublishedAssets(password);
     } else {
       const response=await fetch("postulaciones.enc.json",{cache:"no-cache"});
       if(!response.ok)throw Error("No se pudo cargar la base");
