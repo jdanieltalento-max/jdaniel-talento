@@ -89,7 +89,7 @@ async function photoArea(src) {
 async function mergePublishedAssets(password) {
   // Keep local notes and decisions while bringing in newly published attachments.
   try {
-    const response=await fetch("postulaciones.enc.json",{cache:"no-cache"});
+    const response=await fetch("postulaciones.enc.json?revision=be6e966",{cache:"no-cache"});
     if(!response.ok)return;
     const published=await unseal(await response.json(),password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
@@ -272,7 +272,7 @@ $("accessForm").onsubmit=async e=>{
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await mergePublishedAssets(password);
     } else {
-      const response=await fetch("postulaciones.enc.json",{cache:"no-cache"});
+      const response=await fetch("postulaciones.enc.json?revision=be6e966",{cache:"no-cache"});
       if(!response.ok)throw Error("No se pudo cargar la base");
       const result=await unseal(await response.json(),password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
