@@ -94,6 +94,10 @@ async function mergePublishedAssets(password) {
     const published=await unseal(await response.json(),password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
     let changed=false;
+    const localIds=new Set(records.map(r=>r.id));
+    for(const incoming of published.data) {
+      if(!localIds.has(incoming.id)){records.push(incoming);localIds.add(incoming.id);changed=true;}
+    }
     for(const local of records) {
       const incoming=byId.get(local.id);if(!incoming)continue;
       if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
