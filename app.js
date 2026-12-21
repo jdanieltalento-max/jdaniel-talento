@@ -75,7 +75,7 @@ function normalize(r) {
     segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
     location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
     previousStrengths:typeof r.previousStrengths==="string"?r.previousStrengths.slice(0,5000):null,
-    cvNotice:String(r.cvNotice||"").slice(0,1000),quarantineCvName:String(r.quarantineCvName||"").slice(0,300),
+    cvUnverified:r.cvUnverified===true,cvNotice:String(r.cvNotice||"").slice(0,1000),quarantineCvName:String(r.quarantineCvName||"").slice(0,300),
     cvText:String(r.cvText||"").slice(0,50000),cvUrl:validCvUrl(r.cvUrl),question:String(r.question||"").slice(0,5000),
     cv:r.cv && typeof r.cv.data==="string" && typeof r.cv.name==="string"?{name:r.cv.name,data:r.cv.data}:null};
 }
@@ -91,7 +91,7 @@ async function photoArea(src) {
 async function mergePublishedAssets(password) {
   // Keep local notes and decisions while bringing in newly published attachments.
   try {
-    const response=await fetch("postulaciones.enc.json?revision=indeed-3",{cache:"no-cache"});
+    const response=await fetch("postulaciones.enc.json?revision=indeed-4",{cache:"no-cache"});
     if(!response.ok)return;
     const published=await unseal(await response.json(),password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
@@ -102,9 +102,10 @@ async function mergePublishedAssets(password) {
     }
     for(const local of records) {
       const incoming=byId.get(local.id);if(!incoming)continue;
-      if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
-      if(incoming.cvNotice && local.cvNotice!==incoming.cvNotice){local.cvNotice=incoming.cvNotice;changed=true;}
       if(incoming.quarantineCvName && local.cv?.name===incoming.quarantineCvName){local.cv=null;changed=true;}
+      if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
+      if(incoming.cvUnverified && local.cv?.name===incoming.cv?.name && !local.cvUnverified){local.cvUnverified=true;changed=true;}
+      if(incoming.cvNotice && local.cvNotice!==incoming.cvNotice){local.cvNotice=incoming.cvNotice;changed=true;}
       if(!local.cvText && incoming.cvText){local.cvText=incoming.cvText;changed=true;}
       if(incoming.previousStrengths!==null && local.strengths===incoming.previousStrengths &&
          local.strengths!==incoming.strengths){local.strengths=incoming.strengths;changed=true;}
@@ -165,7 +166,7 @@ function render() {
     if(r.question)card.append(el("p","Consultas y respuestas: "+r.question,"card-meta"));
     const actions=el("div",undefined,"actions");
     if(r.cvUrl){const a=el("a","Ver postulación original","secondary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
-    if(r.cv){const b=el("button","Ver currículum","primary");b.onclick=()=>viewPdf(r.cv);actions.prepend(b);}
+    if(r.cv){const b=el("button",r.cvUnverified?"Ver PDF asociado · por confirmar":"Ver currículum","primary");b.onclick=()=>viewPdf(r.cv);actions.prepend(b);}
     else if(r.cvText){const b=el("button","Ver texto del CV","primary");b.onclick=()=>viewCvText(r);actions.prepend(b);}
     if(!r.cv){const attach=el("button","Adjuntar PDF","secondary");attach.type="button";attach.onclick=()=>{openEditor(r);$("candidateForm").elements.cv.click();};actions.append(attach);}
     const btn=el("button","Editar ficha","secondary");btn.onclick=()=>openEditor(r);actions.append(btn);card.append(actions);grid.append(card);
@@ -284,7 +285,7 @@ $("accessForm").onsubmit=async e=>{
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await mergePublishedAssets(password);
     } else {
-      const response=await fetch("postulaciones.enc.json?revision=indeed-3",{cache:"no-cache"});
+      const response=await fetch("postulaciones.enc.json?revision=indeed-4",{cache:"no-cache"});
       if(!response.ok)throw Error("No se pudo cargar la base");
       const result=await unseal(await response.json(),password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
