@@ -51,11 +51,11 @@ async function seal() {
   return {version:1,salt:bytes64(salt),iv:bytes64(iv),data:bytes64(new Uint8Array(encrypted))};
 }
 async function unseal(v,password) {
-  if (!v || v.version!==1 || typeof v.salt!=="string" || typeof v.iv!=="string" || typeof v.data!=="string") throw Error("Formato de respaldo no válido");
+  if (!v || v.version!==1 || typeof v.salt!=="string" || typeof v.iv!=="string" || !(typeof v.data==="string" || (Array.isArray(v.data) && v.data.every(x=>typeof x==="string")))) throw Error("Formato de respaldo no válido");
   const s=from64(v.salt), iv=from64(v.iv);
   if(s.length!==16 || iv.length!==12) throw Error("Formato de respaldo no válido");
   const k=await derive(password,s);
-  const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv},k,from64(v.data));
+  const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv},k,from64(Array.isArray(v.data)?v.data.join(""):v.data));
   const payload=JSON.parse(dec.decode(raw)), data=Array.isArray(payload)?payload:payload.records;
   if(!Array.isArray(data) || data.some(r=>!r || typeof r.name!=="string")) throw Error("Datos no válidos");
   const qs=Array.isArray(payload.questions)?payload.questions.map(normalizeQuestion):[];
@@ -91,7 +91,7 @@ async function photoArea(src) {
 async function mergePublishedAssets(password) {
   // Keep local notes and decisions while bringing in newly published attachments.
   try {
-    const response=await fetch("postulaciones.enc.json?revision=indeed-2",{cache:"no-cache"});
+    const response=await fetch("postulaciones.enc.json?revision=indeed-3",{cache:"no-cache"});
     if(!response.ok)return;
     const published=await unseal(await response.json(),password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
@@ -284,7 +284,7 @@ $("accessForm").onsubmit=async e=>{
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await mergePublishedAssets(password);
     } else {
-      const response=await fetch("postulaciones.enc.json?revision=indeed-2",{cache:"no-cache"});
+      const response=await fetch("postulaciones.enc.json?revision=indeed-3",{cache:"no-cache"});
       if(!response.ok)throw Error("No se pudo cargar la base");
       const result=await unseal(await response.json(),password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
