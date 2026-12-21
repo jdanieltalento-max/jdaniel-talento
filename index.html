@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#151517">
   <title>JDaniel · Talento</title>
   <link rel="stylesheet" href="styles.css?v=2">
-  <script src="app.js?v=7" defer></script>
+  <script src="app.js?v=9" defer></script>
 </head>
 <body>
   <header class="top">
@@ -83,6 +83,8 @@
       <label>Fortalezas del currículum<textarea name="strengths" rows="3" maxlength="5000" placeholder="Ej. experiencia coordinando grabaciones, manejo de redes"></textarea></label>
       <label>Segmento principal<select name="segment"><option>Sin clasificar</option><option>Producción audiovisual</option><option>Redes sociales</option><option>Edición de video</option><option>Logística y coordinación</option><option>Perfil multidisciplinario</option></select></label>
       <label>Habilidades identificadas<input name="skills" maxlength="500" placeholder="Ej. cámara, Excel, TikTok"></label>
+      <label>Fotografía (opcional, JPG, PNG o WebP, máximo 4 MB)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <p id="photoName" class="hint"></p>
       <label>Currículum en PDF (opcional, máximo 4 MB)<input name="cv" type="file" accept=".pdf,application/pdf"></label>
       <p id="cvName" class="hint"></p>
       <div class="actions"><button class="primary" type="submit">Guardar candidato</button><button class="secondary" type="button" id="openCv" hidden>Ver currículum</button></div>
