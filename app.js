@@ -74,6 +74,8 @@ function normalize(r) {
     notes:String(r.notes||"").slice(0,10000),strengths:String(r.strengths||"").slice(0,5000),
     segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
     location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
+    associatedPhoto:typeof r.associatedPhoto==="string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.associatedPhoto)?r.associatedPhoto:"",
+    photoNotice:String(r.photoNotice||"").slice(0,1000),
     previousStrengths:typeof r.previousStrengths==="string"?r.previousStrengths.slice(0,5000):null,
     cvUnverified:r.cvUnverified===true,cvNotice:String(r.cvNotice||"").slice(0,1000),quarantineCvName:String(r.quarantineCvName||"").slice(0,300),
     cvText:String(r.cvText||"").slice(0,50000),cvUrl:validCvUrl(r.cvUrl),question:String(r.question||"").slice(0,5000),
@@ -91,7 +93,7 @@ async function photoArea(src) {
 async function mergePublishedAssets(password) {
   // Keep local notes and decisions while bringing in newly published attachments.
   try {
-    const response=await fetch("postulaciones.enc.json?revision=indeed-4",{cache:"no-cache"});
+    const response=await fetch("postulaciones.enc.json?revision=fotos-5",{cache:"no-cache"});
     if(!response.ok)return;
     const published=await unseal(await response.json(),password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
@@ -106,6 +108,7 @@ async function mergePublishedAssets(password) {
       if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
       if(incoming.cvUnverified && local.cv?.name===incoming.cv?.name && !local.cvUnverified){local.cvUnverified=true;changed=true;}
       if(incoming.cvNotice && local.cvNotice!==incoming.cvNotice){local.cvNotice=incoming.cvNotice;changed=true;}
+      if(!local.associatedPhoto && incoming.associatedPhoto){local.associatedPhoto=incoming.associatedPhoto;local.photoNotice=incoming.photoNotice;changed=true;}
       if(!local.cvText && incoming.cvText){local.cvText=incoming.cvText;changed=true;}
       if(incoming.previousStrengths!==null && local.strengths===incoming.previousStrengths &&
          local.strengths!==incoming.strengths){local.strengths=incoming.strengths;changed=true;}
@@ -157,7 +160,7 @@ function render() {
     }
     else top.append(el("span",initials,"card-avatar"));
     const identity=el("div");identity.append(el("h3",r.name),el("p",r.source+(r.location?" · "+r.location:""),"card-meta"));
-    if(!r.photo)identity.append(el("p","Sin fotografía disponible","card-meta"));
+    if(!r.photo)identity.append(el("p",r.associatedPhoto?"Foto del PDF pendiente de confirmar":"Sin fotografía disponible","card-meta"));
     top.append(identity);card.append(top);
     const badge=el("span",r.status,"badge");badge.dataset.status=r.status;card.append(badge);
     if(r.strengths)card.append(el("p",r.strengths,"card-description"));
@@ -165,6 +168,7 @@ function render() {
     if(r.skills)card.append(el("p","Habilidades: "+r.skills,"card-skills"));
     if(r.question)card.append(el("p","Consultas y respuestas: "+r.question,"card-meta"));
     const actions=el("div",undefined,"actions");
+    if(r.associatedPhoto){const b=el("button","Ver foto del PDF asociado · por confirmar","secondary");b.type="button";b.onclick=()=>viewPhoto({name:"PDF asociado · identidad por confirmar",photo:r.associatedPhoto});actions.append(b);}
     if(r.cvUrl){const a=el("a","Ver postulación original","secondary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
     if(r.cv){const b=el("button",r.cvUnverified?"Ver PDF asociado · por confirmar":"Ver currículum","primary");b.onclick=()=>viewPdf(r.cv);actions.prepend(b);}
     else if(r.cvText){const b=el("button","Ver texto del CV","primary");b.onclick=()=>viewCvText(r);actions.prepend(b);}
@@ -285,7 +289,7 @@ $("accessForm").onsubmit=async e=>{
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await mergePublishedAssets(password);
     } else {
-      const response=await fetch("postulaciones.enc.json?revision=indeed-4",{cache:"no-cache"});
+      const response=await fetch("postulaciones.enc.json?revision=fotos-5",{cache:"no-cache"});
       if(!response.ok)throw Error("No se pudo cargar la base");
       const result=await unseal(await response.json(),password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
