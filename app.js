@@ -10,7 +10,7 @@ const statuses = ["Nuevo","En revisión","Entrevista","Seleccionado","Descartado
 const segments = ["Sin clasificar","Producción audiovisual","Redes sociales","Edición de video","Logística y coordinación","Perfil multidisciplinario"];
 const enc = new TextEncoder(), dec = new TextDecoder();
 const storageKey = "jdaniel-talento-equipo-v2";
-let records = [], questions = [], key = null, salt = null, editing = null, editingQuestion = null, noticeTimer, pdfObjectUrl = null;
+let records = [], questions = [], key = null, salt = null, editing = null, editingQuestion = null, noticeTimer, pdfObjectUrl = null, favoritesOnly = false;
 const today = () => new Date().toLocaleDateString("en-CA");
 const dateNow = () => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
 const uid = () => crypto.randomUUID();
@@ -70,7 +70,7 @@ function validCvUrl(value) {
 function normalize(r) {
   return {id:typeof r.id==="string"?r.id:uid(),name:String(r.name||"").slice(0,150),
     email:String(r.email||"").slice(0,254),source:r.source==="Correo / LinkedIn"?"Correo":["Correo","Indeed","LinkedIn","Computrabajo","Facebook","Universidad","Otra"].includes(r.source)?r.source:"Otra",
-    status:statuses.includes(r.status)?r.status:"Nuevo",date:/^\d{4}-\d{2}-\d{2}$/.test(r.date||"")?r.date:dateNow(),
+    status:statuses.includes(r.status)?r.status:"Nuevo",favorite:r.favorite===true,date:/^\d{4}-\d{2}-\d{2}$/.test(r.date||"")?r.date:dateNow(),
     notes:String(r.notes||"").slice(0,10000),strengths:String(r.strengths||"").slice(0,5000),
     segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
     location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
@@ -141,11 +141,12 @@ function render() {
   const stats=[["Postulaciones",records.length],["Nuevas",records.filter(r=>r.status==="Nuevo").length],["En revisión",records.filter(r=>r.status==="En revisión").length],["Entrevistas",records.filter(r=>r.status==="Entrevista").length]];
   $("stats").replaceChildren(...stats.map(([label,n])=>{const a=el("div",undefined,"stat");a.append(el("span",label),el("strong",n));return a;}));
   const q=$("search").value.trim().toLocaleLowerCase("es"), f=$("filter").value, segment=$("segmentFilter").value;
-  const shown=records.filter(r=>(!f||r.status===f)&&(!segment||r.segment===segment)&&[r.name,r.email,r.source,r.skills,r.strengths].some(v=>v.toLocaleLowerCase("es").includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
+  const shown=records.filter(r=>(!favoritesOnly||r.favorite)&&(!f||r.status===f)&&(!segment||r.segment===segment)&&[r.name,r.email,r.source,r.skills,r.strengths].some(v=>v.toLocaleLowerCase("es").includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
   const list=$("list");list.replaceChildren();
   if(!shown.length) {
     const empty=el("div",undefined,"empty");
-    empty.append(el("strong",records.length?"Sin resultados":"Aún no hay postulaciones"),el("p",records.length?"Prueba otra búsqueda o estado.":"Añade una persona o importa un archivo CSV o correo."));
+    if(favoritesOnly && !records.some(r=>r.favorite))empty.append(el("strong","Aún no hay candidatos destacados"),el("p","En Candidatos, pulsa Añadir a mejores candidatos en las fichas que elijas."));
+    else empty.append(el("strong",records.length?"Sin resultados":"Aún no hay postulaciones"),el("p",records.length?"Prueba otra búsqueda o estado.":"Añade una persona o importa un archivo CSV o correo."));
     list.append(empty);return;
   }
   const grid=el("div",undefined,"candidate-grid");
@@ -178,6 +179,9 @@ function render() {
     if(r.skills)card.append(el("p","Habilidades: "+r.skills,"card-skills"));
     if(r.question)card.append(el("p","Consultas y respuestas: "+r.question,"card-meta"));
     const actions=el("div",undefined,"actions");
+    const favorite=el("button",r.favorite?"Quitar de mejores candidatos":"Añadir a mejores candidatos","secondary");favorite.type="button";
+    favorite.onclick=async()=>{const previous=r.favorite;r.favorite=!previous;favorite.disabled=true;try{await save();message(r.favorite?"Añadido a mejores candidatos":"Eliminado de mejores candidatos");}catch{r.favorite=previous;favorite.disabled=false;message("No se pudo guardar la selección");}};
+    actions.append(favorite);
     if(r.cvUrl){const a=el("a","Ver postulación original","secondary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
     if(r.cv){const b=el("button",r.cvUnverified?"Ver PDF asociado · por confirmar":"Ver currículum","primary");b.onclick=()=>viewPdf(r.cv);actions.prepend(b);}
     else if(r.cvText){const b=el("button","Ver texto del CV","primary");b.onclick=()=>viewCvText(r);actions.prepend(b);}
@@ -337,11 +341,16 @@ function normalizeQuestion(q) {
     question:String(q.question||"").slice(0,5000),answer:String(q.answer||"").slice(0,10000),
     status:q.status==="Respondida"?"Respondida":"Pendiente"};
 }
-function selectTab(showQuestions) {
+function selectTab(showQuestions,showFavorites=false) {
+  favoritesOnly=showFavorites;
   $("candidateSection").hidden=showQuestions;$("questionSection").hidden=!showQuestions;
-  $("tabCandidates").classList.toggle("active",!showQuestions);$("tabQuestions").classList.toggle("active",showQuestions);
-  $("tabCandidates").setAttribute("aria-selected",String(!showQuestions));$("tabQuestions").setAttribute("aria-selected",String(showQuestions));
-  if(showQuestions)renderQuestions();
+  for(const [id,active] of [["tabCandidates",!showQuestions&&!showFavorites],["tabFavorites",showFavorites],["tabQuestions",showQuestions]]){
+    $(id).classList.toggle("active",active);$(id).setAttribute("aria-selected",String(active));
+  }
+  $("candidateTitle").textContent=showFavorites?"Mejores candidatos":"Personas candidatas";
+  $("candidateEyebrow").textContent=showFavorites?"SELECCIÓN":"POSTULACIONES";
+  $("favoritesHelp").hidden=!showFavorites;$("add").hidden=showFavorites;
+  if(showQuestions)renderQuestions();else render();
 }
 function renderQuestions() {
   const q=$("questionSearch").value.trim().toLocaleLowerCase("es"), f=$("questionFilter").value;
@@ -363,6 +372,7 @@ function openQuestion(x=null) {
   $("questionEditor").showModal();
 }
 $("tabCandidates").onclick=()=>selectTab(false);$("tabQuestions").onclick=()=>selectTab(true);
+$("tabFavorites").onclick=()=>selectTab(false,true);
 $("addQuestion").onclick=()=>openQuestion();$("closeQuestion").onclick=()=>$("questionEditor").close();
 $("questionSearch").oninput=renderQuestions;$("questionFilter").onchange=renderQuestions;
 $("questionForm").onsubmit=async e=>{
