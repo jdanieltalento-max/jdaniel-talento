@@ -74,6 +74,8 @@ function normalize(r) {
     notes:String(r.notes||"").slice(0,10000),strengths:String(r.strengths||"").slice(0,5000),
     segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
     location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
+    previousStrengths:typeof r.previousStrengths==="string"?r.previousStrengths.slice(0,5000):null,
+    cvNotice:String(r.cvNotice||"").slice(0,1000),quarantineCvName:String(r.quarantineCvName||"").slice(0,300),
     cvText:String(r.cvText||"").slice(0,50000),cvUrl:validCvUrl(r.cvUrl),question:String(r.question||"").slice(0,5000),
     cv:r.cv && typeof r.cv.data==="string" && typeof r.cv.name==="string"?{name:r.cv.name,data:r.cv.data}:null};
 }
@@ -89,7 +91,7 @@ async function photoArea(src) {
 async function mergePublishedAssets(password) {
   // Keep local notes and decisions while bringing in newly published attachments.
   try {
-    const response=await fetch("postulaciones.enc.json?revision=be6e966",{cache:"no-cache"});
+    const response=await fetch("postulaciones.enc.json?revision=indeed-2",{cache:"no-cache"});
     if(!response.ok)return;
     const published=await unseal(await response.json(),password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
@@ -101,7 +103,11 @@ async function mergePublishedAssets(password) {
     for(const local of records) {
       const incoming=byId.get(local.id);if(!incoming)continue;
       if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
+      if(incoming.cvNotice && local.cvNotice!==incoming.cvNotice){local.cvNotice=incoming.cvNotice;changed=true;}
+      if(incoming.quarantineCvName && local.cv?.name===incoming.quarantineCvName){local.cv=null;changed=true;}
       if(!local.cvText && incoming.cvText){local.cvText=incoming.cvText;changed=true;}
+      if(incoming.previousStrengths!==null && local.strengths===incoming.previousStrengths &&
+         local.strengths!==incoming.strengths){local.strengths=incoming.strengths;changed=true;}
       if(incoming.photo && incoming.photo!==local.photo &&
          await photoArea(incoming.photo)>await photoArea(local.photo)) {
         local.photo=incoming.photo;changed=true;
@@ -149,9 +155,12 @@ function render() {
       trigger.append(img);trigger.onclick=()=>viewPhoto(r);top.append(trigger);
     }
     else top.append(el("span",initials,"card-avatar"));
-    const identity=el("div");identity.append(el("h3",r.name),el("p",r.source+(r.location?" · "+r.location:""),"card-meta"));top.append(identity);card.append(top);
+    const identity=el("div");identity.append(el("h3",r.name),el("p",r.source+(r.location?" · "+r.location:""),"card-meta"));
+    if(!r.photo)identity.append(el("p","Sin fotografía disponible","card-meta"));
+    top.append(identity);card.append(top);
     const badge=el("span",r.status,"badge");badge.dataset.status=r.status;card.append(badge);
     if(r.strengths)card.append(el("p",r.strengths,"card-description"));
+    if(r.cvNotice)card.append(el("p",r.cvNotice,"card-meta"));
     if(r.skills)card.append(el("p","Habilidades: "+r.skills,"card-skills"));
     if(r.question)card.append(el("p","Consultas y respuestas: "+r.question,"card-meta"));
     const actions=el("div",undefined,"actions");
@@ -218,6 +227,7 @@ function openEditor(r=null) {
   const v=r||{name:"",email:"",source:"Correo",status:"Nuevo",date:dateNow(),notes:""};
   for(const k of ["name","email","source","status","date","notes","strengths","segment","skills"]) if(v[k]!==undefined) form.elements[k].value=v[k];
   $("cvName").textContent=r&&r.cv?r.cv.name:"";
+  $("photoName").textContent=r&&r.photo?"Fotografía guardada. Selecciona otra para reemplazarla.":"Sin fotografía guardada.";
   $("openCv").hidden=!(r&&r.cv);$("editor").showModal();
 }
 function readFile64(file) {
@@ -226,11 +236,13 @@ function readFile64(file) {
 $("candidateForm").onsubmit=async e=>{
   e.preventDefault();
   try {
-    const form=e.currentTarget, f=new FormData(form), cv=form.elements.cv.files[0];
+    const form=e.currentTarget, f=new FormData(form), cv=form.elements.cv.files[0], photo=form.elements.photo.files[0];
     if(!String(f.get("name")).trim()) throw Error("Escribe un nombre");
     if(cv && (cv.size>4*1024*1024 || !cv.name.toLowerCase().endsWith(".pdf"))) throw Error("El CV debe ser PDF y pesar menos de 4 MB");
+    if(photo && (photo.size>4*1024*1024 || !["image/jpeg","image/png","image/webp"].includes(photo.type)))throw Error("La foto debe ser JPG, PNG o WebP y pesar máximo 4 MB");
     let r=normalize({...editing,id:editing?editing.id:uid(),name:String(f.get("name")).trim(),email:String(f.get("email")).trim(),source:f.get("source"),status:f.get("status"),date:f.get("date"),notes:f.get("notes"),strengths:f.get("strengths"),segment:f.get("segment"),skills:f.get("skills"),cvText:$("cvText").value,cv:editing?editing.cv:null});
     if(cv) r.cv={name:cv.name,data:await readFile64(cv)};
+    if(photo) r.photo="data:"+photo.type+";base64,"+await readFile64(photo);
     const previous=records; records=editing?records.map(x=>x.id===editing.id?r:x):[r,...records];
     try { await save(); } catch(err) {records=previous;throw err;}
     $("editor").close();message("Candidato guardado");
@@ -272,7 +284,7 @@ $("accessForm").onsubmit=async e=>{
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await mergePublishedAssets(password);
     } else {
-      const response=await fetch("postulaciones.enc.json?revision=be6e966",{cache:"no-cache"});
+      const response=await fetch("postulaciones.enc.json?revision=indeed-2",{cache:"no-cache"});
       if(!response.ok)throw Error("No se pudo cargar la base");
       const result=await unseal(await response.json(),password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
