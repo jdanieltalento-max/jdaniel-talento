@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#151517">
   <title>JDaniel · Talento</title>
   <link rel="stylesheet" href="styles.css?v=2">
-  <script src="app.js?v=14" defer></script>
+  <script src="app.js?v=15" defer></script>
 </head>
 <body>
   <header class="top">
@@ -37,11 +37,13 @@
       <div class="stats" id="stats"></div>
       <nav class="tabs" aria-label="Secciones del panel">
         <button id="tabCandidates" class="active" aria-selected="true">Candidatos</button>
+        <button id="tabFavorites" aria-selected="false">Mejores candidatos</button>
         <button id="tabQuestions" aria-selected="false">Preguntas de candidatos</button>
       </nav>
       <section id="candidateSection" class="panel workspace">
-        <div class="section-head"><div><div class="eyebrow">POSTULACIONES</div><h2>Personas candidatas</h2></div>
+        <div class="section-head"><div><div class="eyebrow" id="candidateEyebrow">POSTULACIONES</div><h2 id="candidateTitle">Personas candidatas</h2></div>
           <button class="primary" id="add">+ Añadir candidato</button></div>
+        <p class="hint" id="favoritesHelp" hidden>Selecciona las fichas que quieras destacar. La selección se guarda en este navegador y se incluye en el respaldo cifrado.</p>
         <div class="toolbar">
           <input id="search" type="search" placeholder="Buscar nombre, correo o fuente" aria-label="Buscar candidatos">
           <select id="filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option></select>
