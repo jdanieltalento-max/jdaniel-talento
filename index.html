@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#151517">
   <title>JDaniel · Talento</title>
   <link rel="stylesheet" href="styles.css?v=2">
-  <script src="app.js?v=15" defer></script>
+  <script src="app.js?v=16" defer></script>
 </head>
 <body>
   <header class="top">
@@ -38,6 +38,7 @@
       <nav class="tabs" aria-label="Secciones del panel">
         <button id="tabCandidates" class="active" aria-selected="true">Candidatos</button>
         <button id="tabFavorites" aria-selected="false">Mejores candidatos</button>
+        <button id="tabReviews" aria-selected="false">Evaluación de CV</button>
         <button id="tabQuestions" aria-selected="false">Preguntas de candidatos</button>
       </nav>
       <section id="candidateSection" class="panel workspace">
@@ -54,6 +55,13 @@
           <button id="backup" class="secondary">Guardar respaldo</button>
         </div>
         <div id="list"></div>
+      </section>
+      <section id="reviewSection" class="panel workspace" hidden>
+        <div class="eyebrow">REVISIÓN</div><h2>Evaluación de CV</h2>
+        <p class="hint">Compara la evidencia de las habilidades del puesto. Las calificaciones las asigna el equipo después de revisar el CV.</p>
+        <div class="toolbar"><input id="reviewSearch" type="search" placeholder="Buscar candidato" aria-label="Buscar en evaluaciones">
+          <select id="reviewFilter" aria-label="Filtrar evaluaciones"><option value="all">Todas</option><option value="complete">Completadas</option><option value="pending">Pendientes</option></select></div>
+        <div id="reviewList"></div>
       </section>
       <section id="questionSection" class="panel workspace" hidden>
         <div class="section-head"><div><div class="eyebrow">SEGUIMIENTO</div><h2>Preguntas de candidatos</h2></div>
@@ -101,6 +109,15 @@
       <label>Respuesta<textarea name="answer" rows="4" maxlength="10000" placeholder="Escribe la respuesta cuando esté lista"></textarea></label>
       <label>Estado<select name="status"><option>Pendiente</option><option>Respondida</option></select></label>
       <div class="actions"><button type="submit" class="primary">Guardar pregunta</button></div>
+    </form>
+  </dialog>
+  <dialog id="reviewEditor">
+    <form id="reviewForm">
+      <div class="section-head"><h2 id="reviewTitle">Evaluar CV</h2><button type="button" class="quiet" id="closeReview">Cerrar</button></div>
+      <p class="hint">Revisa los fragmentos del CV y asigna una valoración a cada habilidad.</p>
+      <div id="reviewCriteriaForm"></div>
+      <label>Notas de la revisión<textarea id="reviewNotes" rows="3" maxlength="5000" placeholder="Evidencia adicional o preguntas para entrevista"></textarea></label>
+      <div class="actions"><button type="submit" class="primary">Guardar evaluación</button></div>
     </form>
   </dialog>
   <input id="csvFile" type="file" accept=".csv,text/csv" hidden>
