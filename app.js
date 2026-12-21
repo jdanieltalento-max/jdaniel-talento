@@ -93,7 +93,7 @@ async function photoArea(src) {
 async function mergePublishedAssets(password) {
   // Keep local notes and decisions while bringing in newly published attachments.
   try {
-    const response=await fetch("postulaciones.enc.json?revision=fotos-5",{cache:"no-cache"});
+    const response=await fetch("postulaciones.enc.json?revision=fotos-6",{cache:"no-cache"});
     if(!response.ok)return;
     const published=await unseal(await response.json(),password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
@@ -162,13 +162,22 @@ function render() {
     const identity=el("div");identity.append(el("h3",r.name),el("p",r.source+(r.location?" · "+r.location:""),"card-meta"));
     if(!r.photo)identity.append(el("p",r.associatedPhoto?"Foto del PDF pendiente de confirmar":"Sin fotografía disponible","card-meta"));
     top.append(identity);card.append(top);
+    if(r.associatedPhoto){
+      const preview=el("div",undefined,"associated-photo");
+      preview.style.cssText="display:flex;align-items:center;gap:12px;border:1px solid #dedbd7;border-radius:12px;padding:10px;width:100%";
+      const trigger=el("button",undefined,"photo-trigger");trigger.type="button";
+      trigger.setAttribute("aria-label","Ampliar foto del PDF asociado");
+      const img=el("img",undefined,"card-photo");img.src=r.associatedPhoto;img.alt="Foto del PDF asociado, identidad por confirmar";
+      trigger.append(img);trigger.onclick=()=>viewPhoto({name:"PDF asociado · identidad por confirmar",photo:r.associatedPhoto});
+      preview.append(trigger,el("p",r.photoNotice||"Foto del PDF asociado. Identidad pendiente de confirmar.","card-meta"));
+      card.append(preview);
+    }
     const badge=el("span",r.status,"badge");badge.dataset.status=r.status;card.append(badge);
     if(r.strengths)card.append(el("p",r.strengths,"card-description"));
     if(r.cvNotice)card.append(el("p",r.cvNotice,"card-meta"));
     if(r.skills)card.append(el("p","Habilidades: "+r.skills,"card-skills"));
     if(r.question)card.append(el("p","Consultas y respuestas: "+r.question,"card-meta"));
     const actions=el("div",undefined,"actions");
-    if(r.associatedPhoto){const b=el("button","Ver foto del PDF asociado · por confirmar","secondary");b.type="button";b.onclick=()=>viewPhoto({name:"PDF asociado · identidad por confirmar",photo:r.associatedPhoto});actions.append(b);}
     if(r.cvUrl){const a=el("a","Ver postulación original","secondary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
     if(r.cv){const b=el("button",r.cvUnverified?"Ver PDF asociado · por confirmar":"Ver currículum","primary");b.onclick=()=>viewPdf(r.cv);actions.prepend(b);}
     else if(r.cvText){const b=el("button","Ver texto del CV","primary");b.onclick=()=>viewCvText(r);actions.prepend(b);}
@@ -289,7 +298,7 @@ $("accessForm").onsubmit=async e=>{
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await mergePublishedAssets(password);
     } else {
-      const response=await fetch("postulaciones.enc.json?revision=fotos-5",{cache:"no-cache"});
+      const response=await fetch("postulaciones.enc.json?revision=fotos-6",{cache:"no-cache"});
       if(!response.ok)throw Error("No se pudo cargar la base");
       const result=await unseal(await response.json(),password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
