@@ -110,12 +110,25 @@ async function photoArea(src) {
     image.onerror=()=>resolve(0);image.src=src;
   });
 }
+async function loadPublished(password) {
+  const response=await fetch("postulaciones.enc.json?revision=evaluacion-7",{cache:"no-cache"});
+  if(!response.ok)throw Error("No se pudo cargar la base");
+  const published=await unseal(await response.json(),password);
+  const update=await fetch("candidatos-22.enc.json?revision=22",{cache:"no-cache"});
+  if(!update.ok)throw Error("No se pudo cargar la actualización");
+  const additions=await unseal(await update.json(),password);
+  const byId=new Map(published.data.map(r=>[r.id,r]));
+  for(const incoming of additions.data) {
+    const existing=byId.get(incoming.id);
+    if(existing){if(incoming.extraLinks.length)existing.extraLinks=incoming.extraLinks;}
+    else {published.data.push(incoming);byId.set(incoming.id,incoming);}
+  }
+  return published;
+}
 async function mergePublishedAssets(password) {
   // Keep local notes and decisions while bringing in newly published attachments.
   try {
-    const response=await fetch("postulaciones.enc.json?revision=candidatos-8",{cache:"no-cache"});
-    if(!response.ok)return;
-    const published=await unseal(await response.json(),password);
+    const published=await loadPublished(password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
     let changed=false;
     for(const q of published.questions)if(q.id==="consulta-general-rango-salarial"&&!questions.some(x=>x.id===q.id)){questions.push(q);changed=true;}
@@ -331,9 +344,7 @@ $("accessForm").onsubmit=async e=>{
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await mergePublishedAssets(password);
     } else {
-      const response=await fetch("postulaciones.enc.json?revision=candidatos-8",{cache:"no-cache"});
-      if(!response.ok)throw Error("No se pudo cargar la base");
-      const result=await unseal(await response.json(),password);
+      const result=await loadPublished(password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await store(await seal());
     }
