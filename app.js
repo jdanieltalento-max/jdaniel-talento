@@ -73,6 +73,9 @@ function validCvUrl(value) {
     return u.protocol==="https:" && ["www.linkedin.com","employers.indeed.com","mail.google.com","drive.google.com"].includes(u.hostname)?u.href:"";
   } catch { return ""; }
 }
+function normalizeLinks(value) {
+  return Array.isArray(value)?value.slice(0,5).map(x=>({label:String(x?.label||"").slice(0,60),url:validCvUrl(x?.url)})).filter(x=>x.label&&x.url):[];
+}
 function normalize(r) {
   return {id:typeof r.id==="string"?r.id:uid(),name:String(r.name||"").slice(0,150),
     email:String(r.email||"").slice(0,254),source:r.source==="Correo / LinkedIn"?"Correo":["Correo","Indeed","LinkedIn","Computrabajo","Facebook","Universidad","Otra"].includes(r.source)?r.source:"Otra",
@@ -85,7 +88,7 @@ function normalize(r) {
     photoNotice:String(r.photoNotice||"").slice(0,1000),
     previousStrengths:typeof r.previousStrengths==="string"?r.previousStrengths.slice(0,5000):null,
     cvUnverified:r.cvUnverified===true,cvNotice:String(r.cvNotice||"").slice(0,1000),quarantineCvName:String(r.quarantineCvName||"").slice(0,300),
-    cvText:String(r.cvText||"").slice(0,50000),cvUrl:validCvUrl(r.cvUrl),question:String(r.question||"").slice(0,5000),
+    cvText:String(r.cvText||"").slice(0,50000),cvUrl:validCvUrl(r.cvUrl),extraLinks:normalizeLinks(r.extraLinks),question:String(r.question||"").slice(0,5000),
     cv:r.cv && typeof r.cv.data==="string" && typeof r.cv.name==="string"?{name:r.cv.name,data:r.cv.data}:null};
 }
 function normalizeEvidence(value) {
@@ -110,7 +113,7 @@ async function photoArea(src) {
 async function mergePublishedAssets(password) {
   // Keep local notes and decisions while bringing in newly published attachments.
   try {
-    const response=await fetch("postulaciones.enc.json?revision=evaluacion-7",{cache:"no-cache"});
+    const response=await fetch("postulaciones.enc.json?revision=candidatos-8",{cache:"no-cache"});
     if(!response.ok)return;
     const published=await unseal(await response.json(),password);
     const byId=new Map(published.data.map(r=>[r.id,r]));
@@ -122,6 +125,9 @@ async function mergePublishedAssets(password) {
     }
     for(const local of records) {
       const incoming=byId.get(local.id);if(!incoming)continue;
+      if(JSON.stringify(local.extraLinks||[])!==JSON.stringify(incoming.extraLinks||[])) {
+        local.extraLinks=incoming.extraLinks;changed=true;
+      }
       if(!Object.keys(local.reviewEvidence||{}).length&&Object.keys(incoming.reviewEvidence||{}).length){local.reviewEvidence=incoming.reviewEvidence;changed=true;}
       if(incoming.quarantineCvName && local.cv?.name===incoming.quarantineCvName){local.cv=null;changed=true;}
       if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
@@ -205,6 +211,7 @@ function render() {
     actions.append(favorite);
     const evaluate=el("button","Evaluar CV","secondary");evaluate.type="button";evaluate.onclick=()=>openReview(r);actions.append(evaluate);
     if(r.cvUrl){const a=el("a","Ver postulación original","secondary card-link");a.href=r.cvUrl;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
+    for(const link of r.extraLinks||[]){const a=el("a",link.label,"secondary card-link");a.href=link.url;a.target="_blank";a.rel="noopener noreferrer";actions.append(a);}
     if(r.cv){const b=el("button",r.cvUnverified?"Ver PDF asociado · por confirmar":"Ver currículum","primary");b.onclick=()=>viewPdf(r.cv);actions.prepend(b);}
     else if(r.cvText){const b=el("button","Ver texto del CV","primary");b.onclick=()=>viewCvText(r);actions.prepend(b);}
     if(!r.cv){const attach=el("button","Adjuntar PDF","secondary");attach.type="button";attach.onclick=()=>{openEditor(r);$("candidateForm").elements.cv.click();};actions.append(attach);}
@@ -324,7 +331,7 @@ $("accessForm").onsubmit=async e=>{
       const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await mergePublishedAssets(password);
     } else {
-      const response=await fetch("postulaciones.enc.json?revision=evaluacion-7",{cache:"no-cache"});
+      const response=await fetch("postulaciones.enc.json?revision=candidatos-8",{cache:"no-cache"});
       if(!response.ok)throw Error("No se pudo cargar la base");
       const result=await unseal(await response.json(),password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
