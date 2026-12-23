@@ -114,7 +114,7 @@ async function loadPublished(password) {
   const response=await fetch("postulaciones.enc.json?revision=evaluacion-7",{cache:"no-cache"});
   if(!response.ok)throw Error("No se pudo cargar la base");
   const published=await unseal(await response.json(),password);
-  const update=await fetch("candidatos-22.enc.json?revision=22",{cache:"no-cache"});
+  const update=await fetch("candidatos-23.enc.json?revision=23",{cache:"no-cache"});
   if(!update.ok)throw Error("No se pudo cargar la actualización");
   const additions=await unseal(await update.json(),password);
   const byId=new Map(published.data.map(r=>[r.id,r]));
