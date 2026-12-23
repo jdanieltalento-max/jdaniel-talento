@@ -151,6 +151,16 @@ async function loadPublished(password) {
     if(existing){if(incoming.extraLinks.length)existing.extraLinks=incoming.extraLinks;}
     else {published.data.push(incoming);byId.set(incoming.id,incoming);}
   }
+  try {
+    const update=await fetch("candidatos-24.enc.json?revision=24",{cache:"no-cache"});
+    if(!update.ok)throw Error("Actualización no disponible");
+    const latest=await unseal(await update.json(),password);
+    for(const incoming of latest.data) {
+      if(!byId.has(incoming.id)){published.data.push(incoming);byId.set(incoming.id,incoming);}
+    }
+  } catch {
+    syncWarning="No se pudo cargar la última actualización. Revisa tu conexión y vuelve a abrir el panel para intentar de nuevo.";
+  }
   return published;
 }
 async function mergePublishedAssets(password) {
