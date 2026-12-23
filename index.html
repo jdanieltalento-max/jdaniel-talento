@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#151517">
   <title>JDaniel · Talento</title>
   <link rel="stylesheet" href="styles.css?v=2">
-  <script src="app.js?v=19" defer></script>
+  <script src="app.js?v=20" defer></script>
 </head>
 <body>
   <header class="top">
@@ -31,9 +31,12 @@
         <div class="actions"><button class="primary" id="unlock" type="submit">Ver postulaciones</button>
           <button type="button" id="restore" class="secondary">Importar respaldo</button></div>
       </form>
+      <p id="accessStatus" class="hint" role="status" aria-live="polite"></p>
       <p class="hint">La clave se comparte por un canal privado.</p>
     </section>
     <section id="dashboard" hidden>
+      <p id="storageWarning" class="hint" role="status" hidden>Este navegador no permite guardar cambios. Puedes consultar las fichas durante esta sesión. Guarda un respaldo cifrado antes de cerrar si hiciste cambios.</p>
+      <p id="syncWarning" class="hint" role="status" hidden></p>
       <div class="stats" id="stats"></div>
       <nav class="tabs" aria-label="Secciones del panel">
         <button id="tabCandidates" class="active" aria-selected="true">Candidatos</button>
