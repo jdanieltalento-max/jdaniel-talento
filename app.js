@@ -17,9 +17,16 @@ const reviewCriteria = [
 const enc = new TextEncoder(), dec = new TextDecoder();
 const storageKey = "jdaniel-talento-equipo-v2";
 let records = [], questions = [], key = null, salt = null, editing = null, editingQuestion = null, reviewEditing = null, noticeTimer, pdfObjectUrl = null, favoritesOnly = false;
+let sessionVault, sessionOnly = false, sessionReason = "", syncWarning = "";
 const today = () => new Date().toLocaleDateString("en-CA");
 const dateNow = () => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
-const uid = () => crypto.randomUUID();
+const uid = () => {
+  if(crypto.randomUUID)return crypto.randomUUID();
+  const b=crypto.getRandomValues(new Uint8Array(16));
+  b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
+  const h=Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");
+  return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20);
+};
 function bytes64(bytes) {
   let out = "";
   for (let i=0;i<bytes.length;i+=8192) out += String.fromCharCode(...bytes.subarray(i,i+8192));
@@ -33,18 +40,31 @@ function message(s) {
 function db() {
   return new Promise((resolve,reject)=>{
     const r=indexedDB.open(storageKey,1);
+    let finished=false;
+    const timer=setTimeout(()=>{finished=true;reject(Error("Almacenamiento bloqueado"));},5000);
     r.onupgradeneeded=()=>r.result.createObjectStore("vault");
-    r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error);
+    r.onsuccess=()=>{clearTimeout(timer);if(finished){r.result.close();return;}finished=true;resolve(r.result);};
+    r.onerror=()=>{clearTimeout(timer);finished=true;reject(r.error);};
+    r.onblocked=()=>{clearTimeout(timer);finished=true;reject(Error("Almacenamiento bloqueado"));};
   });
 }
-async function store(value) {
+async function persistentStore(value) {
   const d=await db();
   return new Promise((resolve,reject)=>{
     const tx=d.transaction("vault",value===undefined?"readonly":"readwrite");
     const req=value===undefined?tx.objectStore("vault").get("current"):tx.objectStore("vault").put(value,"current");
     tx.oncomplete=()=>{d.close();resolve(req.result);};
     tx.onerror=()=>{d.close();reject(tx.error);};
+    tx.onabort=()=>{d.close();reject(tx.error||Error("No se pudo guardar"));};
   });
+}
+async function store(value) {
+  if(!sessionOnly) {
+    try {return await persistentStore(value);}
+    catch {sessionOnly=true;}
+  }
+  if(value!==undefined)sessionVault=value;
+  return sessionVault;
 }
 async function derive(password,s) {
   const material=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveKey"]);
@@ -111,12 +131,20 @@ async function photoArea(src) {
   });
 }
 async function loadPublished(password) {
-  const response=await fetch("postulaciones.enc.json?revision=evaluacion-7",{cache:"no-cache"});
-  if(!response.ok)throw Error("No se pudo cargar la base");
+  let response;
+  try {response=await fetch("postulaciones.enc.json?revision=evaluacion-7",{cache:"no-cache"});}
+  catch {throw Error("CONEXION");}
+  if(!response.ok)throw Error("CONEXION");
   const published=await unseal(await response.json(),password);
-  const update=await fetch("candidatos-23.enc.json?revision=23",{cache:"no-cache"});
-  if(!update.ok)throw Error("No se pudo cargar la actualización");
-  const additions=await unseal(await update.json(),password);
+  let additions;
+  try {
+    const update=await fetch("candidatos-23.enc.json?revision=23",{cache:"no-cache"});
+    if(!update.ok)throw Error("Actualización no disponible");
+    additions=await unseal(await update.json(),password);
+  } catch {
+    syncWarning="No se pudo cargar la última actualización. Revisa tu conexión y vuelve a abrir el panel para intentar de nuevo.";
+    return published;
+  }
   const byId=new Map(published.data.map(r=>[r.id,r]));
   for(const incoming of additions.data) {
     const existing=byId.get(incoming.id);
@@ -156,10 +184,15 @@ async function mergePublishedAssets(password) {
       }
     }
     if(changed)await store(await seal());
-  } catch { /* A missing or differently keyed seed must not block local access. */ }
+  } catch {
+    syncWarning="No se pudo comprobar la última actualización. Se muestra la copia guardada en este navegador.";
+  }
 }
 function showDashboard() {
   $("access").hidden=true;$("dashboard").hidden=false;$("lock").hidden=false;
+  $("storageWarning").hidden=!sessionOnly;
+  if(sessionOnly)$("storageWarning").textContent=sessionReason||"Este navegador no permite guardar cambios. Puedes consultar las fichas durante esta sesión. Guarda un respaldo cifrado antes de cerrar si hiciste cambios.";
+  $("syncWarning").hidden=!syncWarning;$("syncWarning").textContent=syncWarning;
   $("pass").value="";render();
 }
 function lock() {
@@ -337,20 +370,42 @@ $("analyze").onclick=()=>{
 segments.forEach(s=>{const o=el("option",s);o.value=s;$("segmentFilter").append(o);});
 $("accessForm").onsubmit=async e=>{
   e.preventDefault();$("unlock").disabled=true;
+  $("unlock").textContent="Abriendo…";
+  $("accessStatus").textContent="Cargando las fichas cifradas. En una conexión lenta puede tardar un momento.";
+  syncWarning="";
   try {
-    if(!crypto.subtle) throw Error("Abre la página mediante HTTPS o localhost");
+    if(!window.isSecureContext || !window.crypto?.subtle)throw Error("HTTPS");
     const password=$("pass").value, saved=await store();
     if(saved) {
-      const result=await unseal(saved,password);key=result.k;salt=result.s;records=result.data;questions=result.questions;
-      await mergePublishedAssets(password);
+      let result;
+      try {result=await unseal(saved,password);}
+      catch(err) {
+        if(err.name!=="OperationError")throw err;
+        result=await loadPublished(password);
+        sessionOnly=true;sessionVault=undefined;
+        sessionReason="Se abrió la versión publicada durante esta sesión. La copia guardada en este navegador se conserva. Guarda un respaldo si haces cambios.";
+      }
+      key=result.k;salt=result.s;records=result.data;questions=result.questions;
+      if(sessionOnly)await store(await seal());
+      else await mergePublishedAssets(password);
     } else {
       const result=await loadPublished(password);
       key=result.k;salt=result.s;records=result.data;questions=result.questions;
       await store(await seal());
     }
     showDashboard();
-  } catch {key=null;salt=null;records=[];message("No se pudo abrir. Revisa la clave del equipo y la conexión.");}
-  finally {$("unlock").disabled=false;}
+    $("accessStatus").textContent="";
+  } catch(err) {
+    key=null;salt=null;records=[];questions=[];
+    $("accessStatus").textContent=err.message==="HTTPS"
+      ?"Abre el enlace HTTPS completo en Chrome, Safari, Edge o Firefox."
+      :err.message==="CONEXION"
+      ?"No se pudieron descargar las fichas. Revisa tu conexión y vuelve a intentar."
+      :err.name==="OperationError"
+      ?"La clave no abrió este espacio. Revisa que esté completa y sin espacios adicionales."
+      :"No se pudo abrir el espacio. Recarga la página e intenta de nuevo.";
+  }
+  finally {$("unlock").disabled=false;$("unlock").textContent="Ver postulaciones";}
 };
 $("backup").onclick=async()=>{
   try {
