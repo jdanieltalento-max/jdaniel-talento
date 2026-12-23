@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#151517">
   <title>JDaniel · Talento</title>
   <link rel="stylesheet" href="styles.css?v=2">
-  <script src="app.js?v=22" defer></script>
+  <script src="app.js?v=23" defer></script>
 </head>
 <body>
   <header class="top">
@@ -42,6 +42,7 @@
         <button id="tabCandidates" class="active" aria-selected="true">Candidatos</button>
         <button id="tabFavorites" aria-selected="false">Mejores candidatos</button>
         <button id="tabReviews" aria-selected="false">Evaluación de CV</button>
+        <button id="tabSeba" aria-selected="false">Opinión de Seba</button>
         <button id="tabQuestions" aria-selected="false">Preguntas de candidatos</button>
       </nav>
       <section id="candidateSection" class="panel workspace">
@@ -65,6 +66,19 @@
         <div class="toolbar"><input id="reviewSearch" type="search" placeholder="Buscar candidato" aria-label="Buscar en evaluaciones">
           <select id="reviewFilter" aria-label="Filtrar evaluaciones"><option value="all">Todas</option><option value="complete">Completadas</option><option value="pending">Pendientes</option></select></div>
         <div id="reviewList"></div>
+      </section>
+      <section id="sebaSection" class="panel workspace" hidden>
+        <div class="eyebrow">REVISIÓN DEL EQUIPO</div><h2>Opinión de Seba</h2>
+        <p class="hint">Registra una calificación de 1 a 5 y comentarios sobre cada candidatura. Daniel, tú y Seba pueden consultar las opiniones importadas.</p>
+        <div class="toolbar">
+          <input id="sebaSearch" type="search" placeholder="Buscar candidatura" aria-label="Buscar opiniones">
+          <select id="sebaFilter" aria-label="Filtrar opiniones"><option value="all">Todas</option><option value="rated">Calificadas</option><option value="pending">Pendientes</option></select>
+          <button id="exportSeba" class="secondary">Exportar opiniones cifradas</button>
+          <button id="importSeba" class="secondary">Importar opiniones</button>
+          <input id="sebaFile" type="file" accept=".json,application/json" hidden>
+        </div>
+        <p class="hint">Las opiniones se guardan en este navegador. Para verlas en otro dispositivo, exporta e importa el archivo cifrado con la misma clave del panel.</p>
+        <div id="sebaList"></div>
       </section>
       <section id="questionSection" class="panel workspace" hidden>
         <div class="section-head"><div><div class="eyebrow">SEGUIMIENTO</div><h2>Preguntas de candidatos</h2></div>
@@ -112,6 +126,18 @@
       <label>Respuesta<textarea name="answer" rows="4" maxlength="10000" placeholder="Escribe la respuesta cuando esté lista"></textarea></label>
       <label>Estado<select name="status"><option>Pendiente</option><option>Respondida</option></select></label>
       <div class="actions"><button type="submit" class="primary">Guardar pregunta</button></div>
+    </form>
+  </dialog>
+  <dialog id="sebaEditor">
+    <form id="sebaForm">
+      <div class="section-head"><h2 id="sebaTitle">Opinión de Seba</h2><button id="closeSeba" type="button" class="quiet">Cerrar</button></div>
+      <label>Calificación de Seba<select id="sebaScore" required>
+        <option value="">Selecciona una calificación</option>
+        <option value="1">1 · Muy baja</option><option value="2">2 · Baja</option>
+        <option value="3">3 · Adecuada</option><option value="4">4 · Buena</option><option value="5">5 · Excelente</option>
+      </select></label>
+      <label>Opinión de Seba<textarea id="sebaNotes" rows="5" maxlength="5000" placeholder="Fortalezas, dudas y aspectos para entrevista"></textarea></label>
+      <div class="actions"><button type="submit" class="primary">Guardar opinión</button></div>
     </form>
   </dialog>
   <dialog id="reviewEditor">

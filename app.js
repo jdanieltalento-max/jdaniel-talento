@@ -100,7 +100,7 @@ function normalize(r) {
   return {id:typeof r.id==="string"?r.id:uid(),name:String(r.name||"").slice(0,150),
     email:String(r.email||"").slice(0,254),source:r.source==="Correo / LinkedIn"?"Correo":["Correo","Indeed","LinkedIn","Computrabajo","Facebook","Universidad","Otra"].includes(r.source)?r.source:"Otra",
     status:statuses.includes(r.status)?r.status:"Nuevo",favorite:r.favorite===true,date:/^\d{4}-\d{2}-\d{2}$/.test(r.date||"")?r.date:dateNow(),
-    reviewEvidence:normalizeEvidence(r.reviewEvidence),review:normalizeReview(r.review),
+    reviewEvidence:normalizeEvidence(r.reviewEvidence),review:normalizeReview(r.review),sebaOpinion:normalizeSeba(r.sebaOpinion),
     notes:String(r.notes||"").slice(0,10000),strengths:String(r.strengths||"").slice(0,5000),
     segment:segments.includes(r.segment)?r.segment:"Sin clasificar",skills:String(r.skills||"").slice(0,500),
     location:String(r.location||"").slice(0,200),photo:typeof r.photo==="string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.photo)?r.photo:"",
@@ -216,6 +216,8 @@ function showDashboard() {
   $("pass").value="";render();
 }
 function lock() {
+  if($("sebaEditor").open)$("sebaEditor").close();
+  $("sebaList").replaceChildren();$("sebaSearch").value="";$("sebaFilter").value="all";
   if($("reviewEditor").open)$("reviewEditor").close();
   if($("cvTextViewer")?.open)$("cvTextViewer").close();
   if($("photoViewer").open)$("photoViewer").close();
@@ -456,16 +458,16 @@ function normalizeQuestion(q) {
     question:String(q.question||"").slice(0,5000),answer:String(q.answer||"").slice(0,10000),
     status:q.status==="Respondida"?"Respondida":"Pendiente"};
 }
-function selectTab(showQuestions,showFavorites=false,showReviews=false) {
+function selectTab(showQuestions,showFavorites=false,showReviews=false,showSeba=false) {
   favoritesOnly=showFavorites;
-  $("candidateSection").hidden=showQuestions||showReviews;$("questionSection").hidden=!showQuestions;$("reviewSection").hidden=!showReviews;
-  for(const [id,active] of [["tabCandidates",!showQuestions&&!showFavorites&&!showReviews],["tabFavorites",showFavorites],["tabQuestions",showQuestions],["tabReviews",showReviews]]){
+  $("candidateSection").hidden=showQuestions||showReviews||showSeba;$("questionSection").hidden=!showQuestions;$("reviewSection").hidden=!showReviews;$("sebaSection").hidden=!showSeba;
+  for(const [id,active] of [["tabCandidates",!showQuestions&&!showFavorites&&!showReviews&&!showSeba],["tabFavorites",showFavorites],["tabQuestions",showQuestions],["tabReviews",showReviews],["tabSeba",showSeba]]){
     $(id).classList.toggle("active",active);$(id).setAttribute("aria-selected",String(active));
   }
   $("candidateTitle").textContent=showFavorites?"Mejores candidatos":"Personas candidatas";
   $("candidateEyebrow").textContent=showFavorites?"SELECCIÓN":"POSTULACIONES";
   $("favoritesHelp").hidden=!showFavorites;$("add").hidden=showFavorites;
-  if(showQuestions)renderQuestions();else if(showReviews)renderReviews();else render();
+  if(showQuestions)renderQuestions();else if(showReviews)renderReviews();else if(showSeba)renderSeba();else render();
 }
 function reviewSummary(r) {
   const ratings=r.review?.ratings||{}, values=reviewCriteria.map(([id])=>ratings[id]);
@@ -537,6 +539,7 @@ function openQuestion(x=null) {
 $("tabCandidates").onclick=()=>selectTab(false);$("tabQuestions").onclick=()=>selectTab(true);
 $("tabFavorites").onclick=()=>selectTab(false,true);
 $("tabReviews").onclick=()=>selectTab(false,false,true);
+$("tabSeba").onclick=()=>selectTab(false,false,false,true);
 $("addQuestion").onclick=()=>openQuestion();$("closeQuestion").onclick=()=>$("questionEditor").close();
 $("questionSearch").oninput=renderQuestions;$("questionFilter").onchange=renderQuestions;
 $("questionForm").onsubmit=async e=>{
@@ -627,4 +630,77 @@ $("emlFile").onchange=async e=>{
     if(incoming.length<files.length)message("Se omitieron notificaciones o correos sin remitente válido");
     await importRecords(incoming);
   }catch(err){message(err.message||"No se pudieron importar los correos");}
+};
+
+// Opinions are stored inside the encrypted workspace and can be exchanged separately.
+function normalizeSeba(value) {
+  if(!value || !Number.isInteger(value.score) || value.score<1 || value.score>5)return null;
+  const updated=typeof value.updated==="string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value.updated)?value.updated:"";
+  return {score:value.score,notes:String(value.notes||"").slice(0,5000),updated};
+}
+let sebaEditing=null;
+function renderSeba() {
+  const q=$("sebaSearch").value.trim().toLocaleLowerCase("es"),filter=$("sebaFilter").value,list=$("sebaList");
+  list.replaceChildren();
+  const rows=records.filter(r=>r.name.toLocaleLowerCase("es").includes(q)&&(filter==="all"||(filter==="rated"?!!r.sebaOpinion:!r.sebaOpinion))).sort((a,b)=>a.name.localeCompare(b.name,"es"));
+  if(!rows.length){list.append(el("p","No hay candidaturas para mostrar.","hint"));return;}
+  for(const r of rows) {
+    const card=el("article",undefined,"question-card"),head=el("div",undefined,"section-head"),info=el("div");
+    info.append(el("strong",r.name),el("p",r.sebaOpinion?"Opinión de Seba · "+r.sebaOpinion.score+" / 5":"Opinión de Seba pendiente","card-meta"));
+    const button=el("button",r.sebaOpinion?"Editar opinión":"Calificar","secondary");button.type="button";button.onclick=()=>openSeba(r);
+    head.append(info,button);card.append(head);
+    if(r.sebaOpinion?.notes)card.append(el("p",r.sebaOpinion.notes,"answer"));
+    list.append(card);
+  }
+}
+function openSeba(r) {
+  sebaEditing=r;$("sebaTitle").textContent="Opinión de Seba · "+r.name;
+  $("sebaScore").value=r.sebaOpinion?String(r.sebaOpinion.score):"";
+  $("sebaNotes").value=r.sebaOpinion?.notes||"";$("sebaEditor").showModal();
+}
+$("closeSeba").onclick=()=>$("sebaEditor").close();
+$("sebaEditor").addEventListener("close",()=>{sebaEditing=null;$("sebaForm").reset();});
+$("sebaSearch").oninput=renderSeba;$("sebaFilter").onchange=renderSeba;
+$("sebaForm").onsubmit=async e=>{
+  e.preventDefault();if(!sebaEditing)return;
+  const r=sebaEditing,previous=r.sebaOpinion;
+  const value=normalizeSeba({score:Number($("sebaScore").value),notes:$("sebaNotes").value,updated:new Date().toISOString()});
+  if(!value)return;
+  r.sebaOpinion=value;
+  try{await save();$("sebaEditor").close();renderSeba();message("Opinión de Seba guardada");}
+  catch{r.sebaOpinion=previous;message("No se pudo guardar la opinión");}
+};
+$("exportSeba").onclick=async()=>{
+  try {
+    const opinions=records.filter(r=>r.sebaOpinion).map(r=>({id:r.id,opinion:r.sebaOpinion}));
+    if(!opinions.length){message("Aún no hay opiniones para exportar");return;}
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify({opinions})));
+    const file={type:"seba-opinions-v1",salt:bytes64(salt),iv:bytes64(iv),data:bytes64(new Uint8Array(encrypted))};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:"application/json"})),a=el("a");
+    a.href=url;a.download="opiniones-seba-"+dateNow()+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    message("Archivo cifrado preparado");
+  }catch{message("No se pudieron exportar las opiniones");}
+};
+$("importSeba").onclick=()=>$("sebaFile").click();
+$("sebaFile").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  try {
+    if(file.size>5*1024*1024)throw Error("Archivo demasiado grande");
+    const v=JSON.parse(await file.text());
+    if(v.type!=="seba-opinions-v1"||v.salt!==bytes64(salt))throw Error("Archivo de otro espacio");
+    const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv:from64(v.iv)},key,from64(v.data));
+    const data=JSON.parse(dec.decode(raw));
+    if(!Array.isArray(data.opinions)||data.opinions.length>10000)throw Error("Archivo inválido");
+    const byId=new Map(records.map(r=>[r.id,r])),changes=[];
+    for(const item of data.opinions){
+      const r=byId.get(item.id),opinion=normalizeSeba(item.opinion);
+      if(r&&opinion&&(!r.sebaOpinion||opinion.updated>r.sebaOpinion.updated)){
+        changes.push([r,r.sebaOpinion]);r.sebaOpinion=opinion;
+      }
+    }
+    if(!changes.length){message("No hay opiniones nuevas para estas fichas");return;}
+    try{await save();}catch(err){for(const [r,old] of changes)r.sebaOpinion=old;throw err;}
+    renderSeba();message("Opiniones importadas · "+changes.length);
+  }catch{message("No se pudo importar. Usa un archivo de opiniones del mismo espacio.");}
 };
