@@ -171,6 +171,16 @@ async function loadPublished(password) {
   } catch {
     syncWarning="No se pudo cargar la última actualización. Revisa tu conexión y vuelve a abrir el panel para intentar de nuevo.";
   }
+  try {
+    const update=await fetch("candidatos-26.enc.json?revision=26",{cache:"no-cache"});
+    if(!update.ok)throw Error("Actualización no disponible");
+    const latest=await unseal(await update.json(),password);
+    for(const incoming of latest.data) {
+      if(!byId.has(incoming.id)){published.data.push(incoming);byId.set(incoming.id,incoming);}
+    }
+  } catch {
+    syncWarning="No se pudo cargar la última actualización. Revisa tu conexión y vuelve a abrir el panel para intentar de nuevo.";
+  }
   return published;
 }
 async function mergePublishedAssets(password) {
