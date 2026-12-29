@@ -234,13 +234,14 @@ async function mergePublishedAssets(password) {
       if(!local.cv && incoming.cv){local.cv=incoming.cv;changed=true;}
       if(incoming.cvUnverified && local.cv?.name===incoming.cv?.name && !local.cvUnverified){local.cvUnverified=true;changed=true;}
       if(incoming.cvNotice && local.cvNotice!==incoming.cvNotice){local.cvNotice=incoming.cvNotice;changed=true;}
+      if(incoming.cvUnverified && incoming.associatedPhoto && local.photo===incoming.associatedPhoto){local.photo="";changed=true;}
       if(!local.associatedPhoto && incoming.associatedPhoto){local.associatedPhoto=incoming.associatedPhoto;local.photoNotice=incoming.photoNotice;changed=true;}
       if(!local.cvText && incoming.cvText){local.cvText=incoming.cvText;changed=true;}
       if(incoming.previousStrengths!==null && local.strengths===incoming.previousStrengths &&
          local.strengths!==incoming.strengths){local.strengths=incoming.strengths;changed=true;}
       if(incoming.photo && incoming.photo!==local.photo &&
          await photoArea(incoming.photo)>await photoArea(local.photo)) {
-        local.photo=incoming.photo;changed=true;
+        local.photo=incoming.photo;local.photoNotice=incoming.photoNotice;changed=true;
       }
     }
     if(changed)await store(await seal());
@@ -296,6 +297,7 @@ function render() {
     }
     else top.append(el("span",initials,"card-avatar"));
     const identity=el("div");identity.append(el("h3",r.name),el("p",r.source+(r.location?" · "+r.location:""),"card-meta"));
+    if(r.photo && r.photoNotice.startsWith("Foto recortada"))identity.append(el("p",r.photoNotice,"card-meta"));
     if(!r.photo)identity.append(el("p",r.associatedPhoto?"Foto del PDF pendiente de confirmar":"Sin fotografía disponible","card-meta"));
     top.append(identity);card.append(top);
     if(r.associatedPhoto){
